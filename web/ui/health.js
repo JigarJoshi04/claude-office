@@ -146,11 +146,11 @@ function helpersTab(d, rng) {
   const total = rows.reduce((a, r) => a + r.helpers.count, 0), many = rows.filter(r => r.helpers.flags.includes("many")).length;
   const big = rows.reduce((a, r) => a + r.helpers.big_reads, 0);
   const tok = rows.reduce((a, r) => a + r.tokens, 0), helperTok = rows.reduce((a, r) => a + r.tokens * (r.helper_share || 0), 0);
-  const tiles = `<div class="tiles hl-tiles">${tile(total, "helpers started")}${tile(tok ? Math.round(helperTok / tok * 100) + "%" : "–", "of these sessions' tokens")}${tile(many, `sessions with more than ${max}`, many ? "warn" : "")}${tile(big, "Opus helpers that only read", big ? "warn" : "")}</div>`;
+  const tiles = `<div class="tiles hl-tiles">${tile(total, "helpers started")}${tile(tok ? Math.round(helperTok / tok * 100) + "%" : "–", "of these sessions' tokens")}${tile(many, `sessions with more than ${max}`, many ? "warn" : "")}${tile(big, "Opus or Fable helpers that only read", big ? "warn" : "")}</div>`;
   const body = rows.map(r => {
-    const h = r.helpers, models = Object.entries(h.models).sort((a, b) => b[1] - a[1]).map(([m, c]) => `${c} ${m}`).join(" · ");
+    const h = r.helpers, models = Object.entries(h.models).sort((a, b) => b[1] - a[1]).map(([m, c]) => `${c} ${m === "?" ? "unknown" : m}`).join(" · ");
     const flags = (h.flags.includes("many") ? `<span class="pill warn">${icon("alert", 12)}More than ${max}</span>` : "")
-      + (h.big_reads ? `<span class="pill warn" title="Helpers on Opus or Fable that only read (an explorer, or no edits at all): a Sonnet helper reads for a fraction of the price">${icon("alert", 12)}${n(h.big_reads, "Opus reader")}</span>` : "");
+      + (h.big_reads ? `<span class="pill warn" title="Helpers on Opus or Fable that only read (an explorer, or no edits at all): a Sonnet helper reads for a fraction of the price">${icon("alert", 12)}${h.big_reads} on Opus/Fable, only reading</span>` : "");
     return `<tr><td>${esc(r.name || r.project || r.id.slice(0, 8))}<small class="muted"> ${esc(r.workstream || "")}</small></td><td class="num"><b>${h.count}</b></td><td>${esc(models)}</td>
       <td class="num">${r.helper_share != null ? `${bar(r.helper_share)} ${Math.round(r.helper_share * 100)}%` : "–"}</td><td>${flags}</td></tr>`;
   }).join("");
@@ -192,11 +192,12 @@ function streamsTab(d) {
   const delta = (r) => {
     if (!r.last_week_usd) return r.week_usd ? `<span class="muted">new</span>` : `<span class="muted">–</span>`;
     const pc = Math.round((r.week_usd - r.last_week_usd) / r.last_week_usd * 100);
-    return `<span class="hl-delta ${pc > 0 ? "up" : "down"}" title="${money(r.week_usd)} this week (from Monday) against ${money(r.last_week_usd)} last week">${pc > 0 ? "▲" : "▼"} ${Math.abs(pc)}%</span>`;
+    return `<span class="hl-delta ${pc > 0 ? "up" : "down"}" title="${money(r.week_usd)} this week (from Monday) against ${money(r.last_week_usd)} on the same days last week">${pc > 0 ? "▲" : "▼"} ${Math.abs(pc)}%</span>`;
   };
   const target = (r) => (r.weekly_usd ? `<span class="hl-target" title="${money(r.week_usd)} of ${money(r.weekly_usd)} this week">${bar(r.progress, r.progress >= 1 ? "over" : r.progress >= 0.8 ? "near" : "")}<small>${Math.round(r.progress * 100)}% of ${money(r.weekly_usd)}</small></span>` : `<span class="muted">–</span>`);
-  return `<div class="table-scroll"><table class="league hl-table"><thead><tr><th>Workstream</th><th class="num">List price</th><th class="num">Share</th><th class="num">Tokens</th><th class="num">Per shipped item</th><th class="num">This week vs last</th><th>Weekly target</th></tr></thead>
+  const targets = rows.some(r => r.weekly_usd);
+  return `<div class="table-scroll"><table class="league hl-table"><thead><tr><th>Workstream</th><th class="num">List price</th><th class="num">Share</th><th class="num">Tokens</th><th class="num">Per shipped item</th><th class="num">This week vs last</th>${targets ? "<th>Weekly target</th>" : ""}</tr></thead>
     <tbody>${rows.map(r => `<tr><td><b>${esc(r.name)}</b><small class="muted"> ${n(r.sessions, "session")}</small></td><td class="num">${bar(r.usd / max)} <b>${money(r.usd)}</b></td><td class="num">${Math.round(r.share * 100)}%</td>
-      <td class="num">${fmtTok(r.tokens)}</td><td class="num">${r.usd_per_item != null ? money(r.usd_per_item) : `<span class="muted" title="Nothing shipped">–</span>`}</td><td class="num">${money(r.week_usd)} ${delta(r)}</td><td>${target(r)}</td></tr>`).join("")}</tbody></table></div>
-    <p class="hint hl-note">Rules come from <code>${esc(d.file)}</code>, tried in order. The week runs from Monday (${esc(d.week_from || "")}).</p>`;
+      <td class="num">${fmtTok(r.tokens)}</td><td class="num">${r.usd_per_item != null ? money(r.usd_per_item) : `<span class="muted" title="Nothing shipped">–</span>`}</td><td class="num">${money(r.week_usd)} ${delta(r)}</td>${targets ? `<td>${target(r)}</td>` : ""}</tr>`).join("")}</tbody></table></div>
+    <p class="hint hl-note">Rules come from <code>${esc(d.file)}</code>, tried in order${targets ? "" : `; add <code>"weekly_usd"</code> to a rule for a weekly target`}. This week runs from Monday (${esc(d.week_from || "")}) and is set against the same days last week.</p>`;
 }

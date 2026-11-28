@@ -297,6 +297,27 @@ def cmd_events(args) -> int:
         f.close()
 
 
+def cmd_health(args) -> int:
+    """Lane health in this terminal, from the running office: context, $ per shipped item, workstreams."""
+    import shutil
+    import urllib.request
+    from . import health
+    port = args.port or config.load_config().get("port", config.DEFAULT_PORT)
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/health?range={args.range}", timeout=20) as r:
+            h = json.loads(r.read())
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/workstreams?range={args.days}", timeout=20) as r:
+            ws = json.loads(r.read())
+    except OSError as e:
+        print(f"The office is not running on port {port}: {e}", file=sys.stderr)
+        return 1
+    if args.json:
+        print(json.dumps({"health": h, "workstreams": ws}))
+        return 0
+    print(health.table(h, ws, shutil.get_terminal_size((140, 40)).columns))
+    return 0
+
+
 def cmd_token(args) -> int:
     """Show where the office's write token is kept, or make a new one (the office reads it when it starts)."""
     path = config.CONFIG_DIR / "token"
@@ -368,6 +389,11 @@ def main(argv=None) -> int:
     ev.add_argument("--lines", "-n", type=int, default=20)
     ev.add_argument("--kind", help="only this kind: report, limit, lane, risk, promise, …")
     ev.add_argument("--json", action="store_true")
+    hl = sub.add_parser("health", help="lane health: context, $ per shipped item, workstreams")
+    hl.add_argument("--range", choices=["today", "2", "7"], default="2", help="today, since yesterday (2) or 7 days")
+    hl.add_argument("--days", choices=["7", "30"], default="7", help="the workstreams' range")
+    hl.add_argument("--json", action="store_true")
+    hl.add_argument("--port", type=int)
     tk = sub.add_parser("token", help="the office's write token: where it is, or --rotate for a new one")
     tk.add_argument("--rotate", action="store_true")
     rl = sub.add_parser("run-lane")
@@ -388,6 +414,8 @@ def main(argv=None) -> int:
         return cmd_events(args)
     if args.cmd == "token":
         return cmd_token(args)
+    if args.cmd == "health":
+        return cmd_health(args)
     if args.cmd == "pick-seat":
         return cmd_pick(args)
     if args.cmd == "hire":

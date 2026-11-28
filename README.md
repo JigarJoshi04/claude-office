@@ -256,6 +256,14 @@ go?* Claude Office answers them in one glance, in plain English, and lets you ac
 - **Save a picture of the office**: a PNG of the floor with each character's nameplate, sized as it is, for a 16:9
   slide, a square post or a phone story, with the date if you like. It has no session names or accounts in it, so it
   is safe to post.
+- **Lane health**: which sessions are worth what they cost. Every step re-reads the whole context, so the view shows
+  each working session's context on a meter (amber from 120k, red from 160k, both in Settings), its trend and steps,
+  and a *Save and restart* button: the session writes its STATE file and ends its turn, and an office lane starts again
+  fresh from it (never killed; an automatic policy, off by default, asks each lane once when it passes red). It also
+  shows each session's helpers (how many, on which models, their share of its tokens, big-model helpers that only
+  read), its list price per shipped item (commits, merged PRs and done reports), the sessions that spent a lot and
+  shipped nothing, and spend per workstream: ordered glob rules on the project folder name in
+  `~/.config/claude-office/workstreams.json`, with an optional weekly target. The meter also sits on every session row.
 - **In a terminal**: `claude-office top` shows the seats, what needs you, every session with its phase, the lanes and
   the news, and messages a session or stops a lane from the keyboard.
 - **Everything else**: Ctrl/⌘ K command palette, share-safe mode for screen sharing, 8-bit sound effects, desktop
@@ -308,6 +316,7 @@ claude-office lanes | stop ID | resume ID [--seat ID]
 claude-office checkpoint             write the office down
 claude-office top                    the office in this terminal (SSH, tmux): seats, Needs you, sessions, lanes, news
 claude-office events [-f] [--kind K] the news, and with --follow every new line as it comes (--json for scripts)
+claude-office health [--range today|2|7] [--days 7|30] [--json]   context, $ per shipped item, workstreams
 claude-office token [--rotate]      where the write token is kept; --rotate makes a new one (restart the office)
 claude-office message [--stuck|--all|--seat ID|--programme KEY] [--terminals] [--dry] TEXT   one message to a group
 claude-office mcp                    the office as an MCP server for your agents (see below)
@@ -322,6 +331,7 @@ Everything personal stays outside the repo, in `~/.config/claude-office/`:
 | `config.json` | Office and CEO name, seat names, roles, mottos and colours, programmes (`{"match": "apollo", "name": "Apollo launch", "url": "..."}`), watched services, lane defaults and preamble, voice, checkpoint folder, port. The Settings panel edits the common parts. |
 | `divider.json` | The load divider, written by the page |
 | `token` | The per-install secret the page uses for writes |
+| `workstreams.json` | Lane health's workstreams: `{"workstreams": [{"name": "Fix lanes", "match": ["wt-fix-*"], "weekly_usd": 500}]}`, rules tried in order on the project folder name (most specific first); the rest is "Other". `docs/workstreams.example.json` is an empty one. |
 
 The office keeps its own records in `~/.local/state/claude-office/`: the usage cache, 24 hours of minute
 samples, the news, the message log and each seat's career. Lanes and checkpoints go in `~/.local/share/claude-office/`.

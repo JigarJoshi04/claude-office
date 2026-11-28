@@ -3,6 +3,22 @@
 All notable changes to Claude Office are documented here, following Keep a Changelog.
 Version entries describe the implemented milestones in repository history, not published GitHub releases.
 
+## [3.196.0] - 2026-11-28
+
+### Added
+- Lane health has three more tabs. **Helpers**: per session, how many helpers (subagents) it started, on which models
+  (from each helper's own last response; a fork's file starts with its parent's lines), their share of its tokens, and
+  flags for more than 10 helpers or for Opus or Fable helpers that only read (an explorer, or no edits at all).
+  **Cost per shipped**: list price, shipped items and $ per shipped item for the range, the most expensive sessions,
+  and the ones that spent at least $50 and shipped nothing. **Workstreams**: list price, share, tokens and $ per
+  shipped item per workstream over 7 or 30 days, this week (from Monday) against the same days last week, and an
+  optional weekly target in dollars with a progress bar.
+- `claude-office health [--range today|2|7] [--days 7|30] [--json]`: the same in the terminal, from the running office.
+
+### Changed
+- A shipped item is a commit, a merged pull request or a report marked done (an office lane's, or the REPORT file a
+  session the office sees was told to write); an opened pull request is its commits again, so it is not counted twice.
+
 ## [3.195.0] - 2026-11-28
 
 ### Fixed

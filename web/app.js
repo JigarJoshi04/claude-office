@@ -164,7 +164,7 @@ const app = {
   // Lane health (/api/health, /api/workstreams): refreshed every 30 s while the view is open; force after an action.
   healthCache: (rng = "2", force = false) => healthGet("h" + rng, `/api/health?range=${encodeURIComponent(rng)}`, force),
   workstreamsCache: (days = "7", force = false) => healthGet("w" + days, `/api/workstreams?range=${encodeURIComponent(days)}`, force),
-  healthTabs: () => HEALTH_TABS.filter(([t]) => t === "context"),
+  healthTabs: () => HEALTH_TABS,
   // The filing cabinet (/api/cabinet): a search, its results, and more of them on request.
   cabinetCache: (q = "", seat = "", offset = 0) => {
     const k = `${q}|${seat}|${offset}`, c = cabinet.get(k);

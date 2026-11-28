@@ -166,6 +166,25 @@ class ViewTests(unittest.TestCase):
         self.assertEqual(health.session_folders(files), {"abc": Path("/p/proj/abc"), "def": Path("/p/other/def")})
 
 
+class TableTests(unittest.TestCase):
+    def test_terminal_table(self):
+        h = {"range": "2", "settings": health.DEFAULTS, "totals": {"usd": 1234.5, "items": 10, "usd_per_item": 123.45},
+             "sessions": [{"id": "s1", "live": True, "name": "Fix the search", "seat_label": "Two", "usd": 12.0,
+                           "context": {"now": 172_000, "steps": 240, "level": "red"}, "helpers": {"count": 3}},
+                          {"id": "s2", "live": False, "name": "Old", "usd": 1.0}],
+             "top": [{"id": "s3", "name": "Walk", "usd": 100.4, "shipped": {"items": 0}, "usd_per_item": None, "workstream": "Walks"}],
+             "burned": [{"id": "s3", "name": "Walk", "usd": 100.4, "helpers": {"count": 49}}]}
+        ws = {"days": 7, "configured": True, "rows": [{"name": "Walks", "usd": 1901.4, "share": 0.43, "usd_per_item": None,
+                                                        "week_usd": 1600, "last_week_usd": 1100, "progress": 0.8}]}
+        out = health.table(h, ws)
+        self.assertIn("since yesterday · $1,234 at list price · 10 shipped · $123 per shipped item", out)
+        self.assertRegex(out, r"172k\s+RED\s+240\s+Fix the search\s+Two\s+\$12\.00\s+3")
+        self.assertNotIn("Old", out)                                        # finished sessions have no meter
+        self.assertIn("shipped nothing", out)
+        self.assertRegex(out, r"Walks\s+\$1,901\s+43%\s+–\s+\$1,600\s+\$1,100\s+80%")
+        self.assertIn("nobody is working", health.table({"range": "today"}))
+
+
 class RestartPolicyTests(unittest.TestCase):
     def seats(self, ctx=170_000, talk="direct", state="working"):
         return [{"id": "claude2", "kind": "claude", "sessions": [

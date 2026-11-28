@@ -34,7 +34,8 @@ TEXT = ("A note from Claude Office: your context is at {k}k tokens, and every st
         "Write your STATE file now with what is done and what is next, then end your turn.")
 READ_TYPES = {"Explore", "Plan", "web-fetch", "claude-code-guide"}        # helper kinds that only read
 _EDIT = re.compile(rb'"type":"tool_use","id":"[^"]{1,100}","name":"(?:Edit|Write|MultiEdit|NotebookEdit)"')
-_MODEL = re.compile(rb'"model":"([\w.\-]{1,60})"')
+_MODEL = re.compile(rb'"model":\s*"(claude-[\w.\-]{1,60})"')
+TAIL = 256 * 1024
 TOP = 60                                               # sessions listed (all of them count in the totals)
 OTHER = "Other"
 
@@ -206,6 +207,17 @@ class Helpers:
         self._edits[str(path)] = (size, found)
         return found
 
+    @staticmethod
+    def _ran_on(path: Path) -> str | None:
+        """The model of the helper's own last response, from the end of its transcript."""
+        try:
+            with open(path, "rb") as f:
+                f.seek(max(0, os.path.getsize(path) - TAIL))
+                found = _MODEL.findall(f.read())
+            return found[-1].decode() if found else None
+        except OSError:
+            return None
+
     def of(self, folder: Path | None) -> dict:
         empty = {"count": 0, "models": {}, "kinds": {}, "big_reads": 0}
         if not folder:
@@ -236,14 +248,8 @@ class Helpers:
                 except (OSError, ValueError):
                     pass
                 model = meta.get("model") if isinstance(meta, dict) else None
-                if not isinstance(model, str):
-                    try:
-                        with open(path, "rb") as f:
-                            m = _MODEL.search(f.read(65536))
-                        model = m.group(1).decode() if m else None
-                    except OSError:
-                        model = None
-                fam = family(model)
+                ran = self._ran_on(path)                   # what it ran on (a fork's file starts with its parent's lines)
+                fam = family(ran or (model if isinstance(model, str) and model != "inherit" else None))
                 models[fam] = models.get(fam, 0) + 1
                 kind = meta.get("agentType") if isinstance(meta, dict) and isinstance(meta.get("agentType"), str) else "helper"
                 kinds[kind[:40]] = kinds.get(kind[:40], 0) + 1
@@ -343,13 +349,13 @@ def view(snap: dict, ledger: dict, folders: dict, helpers: Helpers, cfg: dict, r
 
 
 def workstreams(ledger: dict, days: int, rules: list | None = None, today: date | None = None, lane_list: list | None = None) -> dict:
-    """/api/workstreams: per workstream over the range, and this week (from Monday) against last week."""
+    """/api/workstreams: per workstream over the range, and this week (from Monday) against the same days last week."""
     rules = load_rules() if rules is None else rules
     today = today or date.today()
     keep = set(days_back(days, today))
     monday = today - timedelta(days=today.weekday())
     this_week = {(monday + timedelta(days=i)).isoformat() for i in range(today.weekday() + 1)}
-    last_week = {(monday - timedelta(days=7 - i)).isoformat() for i in range(7)}
+    last_week = {(monday - timedelta(days=7 - i)).isoformat() for i in range(today.weekday() + 1)}   # the same days of it
     reports = lane_reports(lane_list or [], keep)
     names = [r["name"] for r in rules]
     rows = {n: {"name": n, "usd": 0.0, "tokens": 0, "items": 0, "sessions": 0, "week_usd": 0.0, "last_week_usd": 0.0,
@@ -436,3 +442,52 @@ class Restarter:
 
 def text_for(context: int | None) -> str:
     return TEXT.format(k=round((context or 0) / 1000))
+
+
+# -- the terminal table (claude-office health) ----------------------------------------------------------------------
+def _usd(v) -> str:
+    return "–" if v is None else f"${v:,.0f}" if v >= 100 else f"${v:,.2f}"
+
+
+def _k(n) -> str:
+    return "–" if not n else f"{n / 1e6:.1f}M" if n >= 1e6 else f"{round(n / 1000)}k"
+
+
+def _cut(s, n: int) -> str:
+    s = str(s or "")
+    return s if len(s) <= n else s[:n - 1] + "…"
+
+
+def table(h: dict, ws: dict | None = None, width: int = 120) -> str:
+    """/api/health (and /api/workstreams) as plain text: the working sessions by context, the most expensive, the ones
+    that shipped nothing, and the workstreams."""
+    words = {"today": "today", "2": "since yesterday", "7": "last 7 days"}
+    t, s = h.get("totals") or {}, h.get("settings") or DEFAULTS
+    out = [f"Lane health · {words.get(h.get('range'), '')} · {_usd(t.get('usd', 0))} at list price · {t.get('items', 0)} shipped"
+           f" · {_usd(t.get('usd_per_item'))} per shipped item · amber {s['amber_k']}k, red {s['red_k']}k", ""]
+    live = sorted((r for r in h.get("sessions") or [] if r.get("live") and r.get("context")), key=lambda r: -r["context"]["now"])
+    out.append(f"{'CONTEXT':>8}  {'LEVEL':<6} {'STEPS':>6}  {'SESSION':<34} {'SEAT':<10} {'LIST $':>8}  {'HELPERS':>7}")
+    for r in live:
+        c = r["context"]
+        out.append(f"{_k(c['now']):>8}  {(c.get('level') or '').upper() if c.get('level') != 'ok' else '':<6} {c.get('steps') or 0:>6}  "
+                   f"{_cut(r.get('name') or r.get('project') or r['id'][:8], 34):<34} {_cut(r.get('seat_label'), 10):<10} {_usd(r.get('usd')):>8}  "
+                   f"{(r.get('helpers') or {}).get('count', 0):>7}")
+    if not live:
+        out.append("  nobody is working right now")
+    out += ["", f"{'LIST $':>8}  {'SHIPPED':>7}  {'$/ITEM':>8}  {'SESSION':<34} WORKSTREAM"]
+    for r in h.get("top") or []:
+        out.append(f"{_usd(r['usd']):>8}  {r['shipped']['items']:>7}  {_usd(r.get('usd_per_item')):>8}  "
+                   f"{_cut(r.get('name') or r.get('project') or r['id'][:8], 34):<34} {r.get('workstream') or ''}")
+    burned = h.get("burned") or []
+    if burned:
+        out += ["", f"Spent at least {_usd(s['burn_usd'])} and shipped nothing:"]
+        out += [f"{_usd(r['usd']):>8}  {_cut(r.get('name') or r.get('project') or r['id'][:8], 34):<34} "
+                f"{(r.get('helpers') or {}).get('count', 0)} helpers" for r in burned]
+    if ws:
+        out += ["", f"Workstreams, last {ws['days']} days" + ("" if ws.get("configured") else f" (no rules yet: {ws.get('file')})"),
+                f"{'WORKSTREAM':<22} {'LIST $':>9} {'SHARE':>6} {'$/ITEM':>8} {'THIS WEEK':>10} {'LAST WEEK':>10} {'TARGET':>8}"]
+        for r in ws.get("rows") or []:
+            tg = f"{round(r['progress'] * 100)}%" if r.get("progress") is not None else "–"
+            out.append(f"{_cut(r['name'], 22):<22} {_usd(r['usd']):>9} {round(r['share'] * 100):>5}% {_usd(r.get('usd_per_item')):>8} "
+                       f"{_usd(r['week_usd']):>10} {_usd(r['last_week_usd']):>10} {tg:>8}")
+    return "\n".join(line[:width] for line in out)
