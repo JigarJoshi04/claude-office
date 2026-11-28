@@ -2007,13 +2007,13 @@ body.locked #seatDuty, body.locked .duty .switch, body.locked [data-handoff] { d
 .hl .tile .tk { display: flex; align-items: center; gap: 5px; }
 .hl .tile.warn .tk svg { color: var(--warn); } .hl .tile.bad .tk svg { color: var(--bad); }
 .hl-list { display: flex; flex-direction: column; }
-.hl-row { display: grid; grid-template-columns: minmax(160px, 1.4fr) minmax(170px, 1.3fr) 100px 110px 90px minmax(150px, auto); align-items: center; gap: 16px;
+.hl-row { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1.3fr) 100px 110px 90px 170px; align-items: center; gap: 16px;
   padding: 14px 4px; border-top: 1px solid var(--line); }
 .hl-row:first-child { border-top: 0; }
 .hl-who { display: flex; flex-direction: column; min-width: 0; }
 .hl-who > span, .hl-who > button { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
 .hl-who small, .hl-num small { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.hl .hl-who .linkish { background: none; border: 0; padding: 0; color: var(--text); cursor: pointer; font: inherit; font-weight: 600; }
+.hl .hl-who .linkish { display: block; max-width: 100%; background: none; border: 0; padding: 0; color: var(--text); cursor: pointer; font: inherit; font-weight: 600; }
 .hl .hl-who .linkish:hover { text-decoration: underline; }
 .hl-meter { display: flex; flex-direction: column; gap: 6px; }
 .hl-track { position: relative; height: 8px; border-radius: 99px; background: var(--surface-3); }

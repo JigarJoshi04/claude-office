@@ -3,6 +3,11 @@
 All notable changes to Claude Office are documented here, following Keep a Changelog.
 Version entries describe the implemented milestones in repository history, not published GitHub releases.
 
+## [3.197.0] - 2026-11-28
+
+### Fixed
+- Lane health's Context rows line up whatever a session's name or button says, and a long lane name ends in "…".
+
 ## [3.196.0] - 2026-11-28
 
 ### Added
