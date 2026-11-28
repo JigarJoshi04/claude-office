@@ -692,7 +692,7 @@ class Office(LiveOffice):
                                       "report_status": x.get("report_status")})
         snap = {
             "now": now,
-            "office": {"started_at": self.started_at, "version": "3.194.0", "name": cfg.get("office_name"), "ceo": cfg.get("ceo"), "config_error": cfg.get("config_error"),
+            "office": {"started_at": self.started_at, "version": "3.195.0", "name": cfg.get("office_name"), "ceo": cfg.get("ceo"), "config_error": cfg.get("config_error"),
                        "default_workdir": cfg.get("default_workdir"),
                        "lane_defaults": {k: cfg["lane_defaults"].get(k) for k in ("model", "permission_mode")},
                        "lane_policy": lanes.policy(cfg),
@@ -1189,6 +1189,7 @@ class Office(LiveOffice):
     def _ask_restart(self, seat: dict, x: dict, lane: dict | None) -> int:
         """Ask one session to write its STATE and end its turn; an office lane then starts again fresh (lanes.py).
         Returns its context in thousands of tokens."""
+        from . import messaging
         inbox = getattr(self, "inbox", None)
         if inbox is None or not messaging.valid_target(x.get("socket")):
             raise ValueError("That session cannot take messages right now")

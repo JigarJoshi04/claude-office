@@ -239,6 +239,50 @@ class RestartMarkerTests(unittest.TestCase):
             lanes.request_restart("nope")
 
 
+class AskRestartTests(unittest.TestCase):
+    """Office._ask_restart and health_restart with a fake inbox: the message goes out, and an office lane gets its marker."""
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        p = patch.object(config, "DATA_DIR", Path(tmp.name))
+        p.start()
+        self.addCleanup(p.stop)
+        lanes.lane_dir("0311-120000-probe").mkdir(parents=True)
+        (lanes.lane_dir("0311-120000-probe") / "lane.json").write_text("{}")
+        from types import SimpleNamespace
+        from office import snapshot
+        self.out = []
+        self.inbox = SimpleNamespace(address="uds:/x.sock", record_out=lambda *a: self.out.append(a))
+        x = {"id": "s1", "pid": 7, "name": "Lane one", "live": True, "talk": "direct", "socket": "/run/s.sock", "context": {"now": 171_000}}
+        snap = {"seats": [{"id": "claude2", "label": "Two", "sessions": [x]}], "lanes": [{"id": "0311-120000-probe", "pid": 7}]}
+        self.events = []
+        self.office = SimpleNamespace(inbox=self.inbox, cfg={}, demo=False, get=lambda: snap, health_asked=health.Restarter(None),
+                                      emit=lambda *a: self.events.append(a))
+        self.office._ask_restart = lambda *a: snapshot.Office._ask_restart(self.office, *a)
+        self.health_restart = lambda seat, sid: snapshot.Office.health_restart(self.office, seat, sid)
+
+    def test_a_lane_is_asked_and_marked(self):
+        from office import messaging
+        with patch.object(messaging, "valid_target", return_value=True), patch.object(messaging, "send", return_value="m1") as send:
+            r = self.health_restart("claude2", "s1")
+        self.assertEqual(r, {"ok": True, "delivery": "direct", "restart": True, "context_k": 171})
+        self.assertIn("then end your turn", send.call_args[0][1])
+        self.assertTrue((lanes.lane_dir("0311-120000-probe") / "RESTART").exists())
+        self.assertEqual(self.out[0][:4], ("m1", "/run/s.sock", "claude2", "s1"))
+        self.assertIsNotNone(self.office.health_asked.asked("s1"))
+        self.assertIn("start fresh", self.events[0][1])
+
+    def test_an_undelivered_message_leaves_no_marker(self):
+        from office import messaging
+        with patch.object(messaging, "valid_target", return_value=True), patch.object(messaging, "send", side_effect=OSError("gone")):
+            with self.assertRaises(OSError):
+                self.health_restart("claude2", "s1")
+        self.assertFalse((lanes.lane_dir("0311-120000-probe") / "RESTART").exists())
+        self.assertIsNone(self.office.health_asked.asked("s1"))
+        with self.assertRaises(ValueError):
+            self.health_restart("claude2", "nope")
+
+
 FAKE_CLAUDE = textwrap.dedent("""\
     #!/usr/bin/env python3
     import json, os, re, sys, time

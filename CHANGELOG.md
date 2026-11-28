@@ -3,6 +3,12 @@
 All notable changes to Claude Office are documented here, following Keep a Changelog.
 Version entries describe the implemented milestones in repository history, not published GitHub releases.
 
+## [3.195.0] - 2026-11-28
+
+### Fixed
+- "Save and restart" failed with an internal error before sending anything (nothing was marked or asked). It now
+  sends its message, and an office lane gets its fresh start.
+
 ## [3.194.0] - 2026-11-28
 
 ### Added
