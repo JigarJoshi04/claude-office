@@ -2,6 +2,7 @@
 import { esc, fmtTok, live, hydratePortraits, avatar, dayTime, STATE_LABEL, clock, toast } from "./util.js";
 import { timeline, bindTips } from "./charts.js";
 import { icon } from "./icons.js";
+import { ctxChip } from "./health.js";
 import { personaFor, leftOf, voice, diary } from "./personas.js";
 import { isCopilot, creditsSummary, creditsBar } from "./copilot.js";
 import { localDay } from "./goals.js";
@@ -47,7 +48,7 @@ export function renderBoard(el, app) {
         : meter("five_hour", "5-hour window") + meter("weekly", "This week")}
       <div style="margin-top:14px">${L.length ? L.map(x => `<div class="sess" data-seat="${esc(s.id)}" data-id="${esc(x.id)}" role="button" tabindex="0" aria-label="Open ${esc(x.name)}, ${esc(STATE_LABEL[x.state] || x.state)}">${avatar(x.id, s.color, x.kind === "desk" ? "headset" : "")}
         <span class="nm"><span class="sdot ${x.state}"></span>${esc(x.name)}</span><span class="pill">${esc(STATE_LABEL[x.state] || x.state)}</span>
-        <span class="ac">${app.privacy() && x.kind === "desk" ? "<span class='private'>hidden</span>" : esc(x.activity || "")}</span></div>`).join("") : `<div class="muted" style="font-size:14px">Nobody at the desk.</div>`}</div>
+        <span class="ac">${ctxChip(x, (app.snap().office || {}).context_k, { compact: true })}${app.privacy() && x.kind === "desk" ? "<span class='private'>hidden</span>" : esc(x.activity || "")}</span></div>`).join("") : `<div class="muted" style="font-size:14px">Nobody at the desk.</div>`}</div>
     </div>`;
   }).join("")}</div>`;
   hydratePortraits(el, 4);

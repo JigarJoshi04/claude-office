@@ -20,6 +20,7 @@ import { coachHtml } from "./coach.js";
 import { encodeBrief, decodeBrief, looksSecret } from "./sharecode.js";
 import { seasonFor, SEASON_NAME } from "../engine/season.js";
 import { money, modelName } from "./tokens.js";
+import { ctxChip, ctxLevel, restartButton } from "./health.js";
 import { P as PALETTE, LOOK_STYLES } from "../engine/sprites.js";
 import { ROOM_TIERS } from "../engine/decor.js";
 import { isCopilot, creditsCard, creditsSummary, creditsBar, usd } from "./copilot.js";
@@ -705,11 +706,12 @@ export function makePanels(app) {
       ${info}
       <div class="hint" style="margin-top:10px">XP: 1 per tool call, 2 per minute at work, 10 per session, 100 per report.${c.since ? ` Counting since ${esc(new Date(c.since * 1000).toLocaleDateString([], { day: "numeric", month: "short" }))}.` : ""}</div>`) + "</div>";
   }
+  const ctxK = () => ((app.snap() || {}).office || {}).context_k;   // the context meter's amber and red (lane health)
   function sessRow(s, x) {
     const label = x.title && x.kind === "desk" ? x.title : x.activity;
     return `<div class="sess" data-seat="${esc(s.id)}" data-id="${esc(x.id)}">${avatar(x.id, s.color, x.kind === "desk" ? "headset" : "")}
       <span class="nm"><span class="sdot ${x.state}"></span>${esc(x.name)}</span><span class="pill">${x.kind === "lane" ? "Lane" : "Terminal"}</span>
-      <span class="ac">${priv(x, label)}${gitChip(x)}</span></div>`;
+      <span class="ac">${ctxChip(x, ctxK(), { compact: true })}${priv(x, label)}${gitChip(x)}</span></div>`;
   }
   // A Copilot run's AI credits: this run's (Copilot writes them when it ends) and its lane's so far (the AI Credits lines
   // its log has, one per finished run), each in dollars at the seat's rate.
@@ -800,8 +802,9 @@ export function makePanels(app) {
           ${x && x.ci ? `<a class="pill ci ${esc(x.ci.checks || "")}" href="${esc(x.ci.url)}" target="_blank" rel="noopener noreferrer" title="Its branch's pull request on GitHub">${icon(x.ci.checks === "fail" ? "x" : x.ci.checks === "pass" ? "check" : "clock", 13)}PR #${x.ci.number}${x.ci.checks ? ` · ${CI_WORD[x.ci.checks]}` : ""}</a>${(x.ci.threads || []).length ? `<button class="pill warn" data-forward-review="${esc(v.seat)}|${esc(v.id)}" title="Unresolved review comments on its PR: write them out as a message below (you send it)">${icon("chat", 13)}${x.ci.thread_count || x.ci.threads.length} review comment${(x.ci.thread_count || x.ci.threads.length) === 1 ? "" : "s"}</button>` : ""}` : ""}
           ${x && x.spent && x.spent.usd ? `<span class="pill spent" title="${fmtTok(x.spent.tokens)} tokens so far (its helpers included), at API list prices">${icon("coin", 13)}${esc(money(x.spent.usd))} so far</span>` : ""}
           ${x && isCopilot(s) ? copilotPills(s, x) : ""}
-          ${x && x.cache && x.cache.window ? (() => { const f = Math.min(1, x.cache.context / Math.max(x.cache.window, x.cache.context)), pc = Math.round(f * 100);
-            return `<span class="pill ctx ${f >= 0.9 ? "bad" : f >= 0.7 ? "warn" : ""}" title="${fmtTok(x.cache.context)} of ${fmtTok(x.cache.window)} tokens of context: what it sends with every reply. Near full, Claude Code compacts the conversation. On the floor it is the pile of paper on its desk.">${icon("files", 13)}Context ${pc}%</span>`; })() : ""}
+          ${x && x.context ? ctxChip(x, ctxK()) : ""}
+          ${x && x.context && x.live !== false && ["direct", "review"].includes(x.talk) && ctxLevel(x.context.now, ctxK()) !== "ok" && ctxLevel(x.context.now, ctxK())
+            ? restartButton(s.id, x.id, x.kind === "lane" && x.talk === "direct", x.name) : ""}
           ${x && x.tasks ? `<span class="pill ${x.tasks.done === x.tasks.total ? "good" : ""}" title="Its task list: ${x.tasks.done} of ${x.tasks.total} done">${icon("check", 13)}${x.tasks.done}/${x.tasks.total} tasks</span>` : ""}
           ${x && x.phase ? `<span class="pill ph ph-${x.phase.replace(" ", "-")}" title="Where it is in its work, from its last few steps (reading, editing, running tests, shipping)">${icon(PHASE_ICON[x.phase] || "dot", 13)}${x.phase[0].toUpperCase() + x.phase.slice(1)}</span>` : ""}
           ${x && x.programme ? pill(x.programme.name, "info") : ""}</div></div></div>
@@ -2123,6 +2126,13 @@ export function makePanels(app) {
       ${sd.automation ? section("Automation", `<div class="setrow" style="border-top:0;padding-top:0"><div class="grow">Save notes before a limit<small>When a seat is about to run out of its 5-hour window or its week at the pace it is going, the office asks each lane on it to write its STATE notes, so the seat that picks it up loses nothing. Lanes that take messages only; once per window; it shows in the news.</small></div>
           <label class="switch"><input type="checkbox" id="setPre" ${sd.automation.prelimit_save ? "checked" : ""} aria-label="Save notes before a limit"><span></span></label></div>
         <label class="f" style="max-width:260px">How early<select id="setPreLead">${[5, 10, 20, 30].map(m => `<option value="${m}" ${sd.automation.lead_min === m ? "selected" : ""}>${m} minutes before</option>`).join("")}</select></label>`) : ""}
+      ${sd.health ? section("Lane health", `<p class="hint" style="margin-top:0">Every step re-reads the whole context, so a long session costs more per step. The context meter turns amber, then red, at these sizes (thousands of tokens).</p>
+        <div class="row" style="gap:12px;flex-wrap:wrap"><label class="f" style="max-width:150px">Amber from (k)<input type="number" id="setHlAmber" min="20" max="1000" step="10" value="${sd.health.amber_k}"></label>
+          <label class="f" style="max-width:150px">Red from (k)<input type="number" id="setHlRed" min="30" max="1000" step="10" value="${sd.health.red_k}"></label>
+          <label class="f" style="max-width:170px">Flag more helpers than<input type="number" id="setHlHelpers" min="1" max="500" value="${sd.health.max_helpers}"></label>
+          <label class="f" style="max-width:190px">"Shipped nothing" from ($)<input type="number" id="setHlBurn" min="1" max="100000" value="${sd.health.burn_usd}"></label></div>
+        <div class="setrow"><div class="grow">Save and restart on its own<small>When an office lane's context passes red, the office asks it once to write its STATE file and end its turn; the lane then starts again fresh from STATE. Nothing is stopped by force; it shows in the news. Terminal sessions are never asked on their own.</small></div>
+          <label class="switch"><input type="checkbox" id="setHlAuto" ${sd.health.auto_restart ? "checked" : ""} aria-label="Save and restart on its own"><span></span></label></div>`) : ""}
       ${sd.budgets ? section("Budgets", `<p class="hint" style="margin-top:0">A ceiling on API value (at list prices) or fresh tokens, for the office or one seat, per day, week (Monday to Sunday) or month. You are warned at 80% and when it is spent; nothing is stopped.</p>
         <div id="budRows">${sd.budgets.map(b => budgetRow(b, sd)).join("")}</div>
         <button class="btn sm ghost" id="budAdd" style="margin-top:6px">${icon("plus", 14)}Add a budget</button>`) : ""}
@@ -2157,6 +2167,11 @@ export function makePanels(app) {
           if (root.querySelector("#setAi")) body.ai = { enabled: root.querySelector("#setAi").checked, allow_transcripts: root.querySelector("#setAiTx").checked,
             model: root.querySelector("#setAiModel").value, daily_tokens: Math.min(10000000, Math.max(10000, Math.round(+root.querySelector("#setAiBudget").value || 300000))) };
           if (root.querySelector("#setPre")) body.automation = { prelimit_save: root.querySelector("#setPre").checked, lead_min: +root.querySelector("#setPreLead").value };
+          if (root.querySelector("#setHlAuto")) {
+            const amber = Math.round(+root.querySelector("#setHlAmber").value || 120), red = Math.round(+root.querySelector("#setHlRed").value || 160);
+            body.health = { amber_k: amber, red_k: red, max_helpers: Math.round(+root.querySelector("#setHlHelpers").value || 10),
+              burn_usd: +root.querySelector("#setHlBurn").value || 50, auto_restart: root.querySelector("#setHlAuto").checked };
+          }
           if (root.querySelector("#budRows")) body.budgets = [...root.querySelectorAll("[data-bud-row]")].map(r => {
             const amount = +r.querySelector("[data-bud-amount]").value, unit = r.querySelector("[data-bud-unit]").value;
             return amount > 0 ? { scope: r.querySelector("[data-bud-scope]").value, period: r.querySelector("[data-bud-period]").value, [unit]: unit === "tokens" ? Math.round(amount * 1e6) : amount } : null;

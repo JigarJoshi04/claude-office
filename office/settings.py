@@ -27,7 +27,13 @@ def view(cfg, seats):
                    "ai": ai_settings(cfg),
                    "automation": automation(cfg),
                    "budgets": cfg.get("budgets") or [],
+                   "health": health_settings(cfg),
                    "voice_available": shutil.which("jarvis-say") is not None})
+
+
+def health_settings(cfg):
+    from .health import settings as hs
+    return hs(cfg)
 
 
 def risk_rules():
@@ -115,6 +121,9 @@ def validate(body):
     if "budgets" in body:                             # ceilings on API value or fresh tokens (budgets.py)
         from .budgets import validate as budget_validate
         out["budgets"] = budget_validate(body["budgets"])
+    if "health" in body:                              # lane health: the context meter's thresholds and the restart policy
+        from .health import validate as health_validate
+        out["health"] = health_validate(body["health"])
     if "ceo_look" in body:
         out.setdefault("ceo", {})["look"] = look(body["ceo_look"])
     if "ai" in body:                                  # the opt-in analyst (brain.py)

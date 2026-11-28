@@ -3,6 +3,30 @@
 All notable changes to Claude Office are documented here, following Keep a Changelog.
 Version entries describe the implemented milestones in repository history, not published GitHub releases.
 
+## [3.194.0] - 2026-11-28
+
+### Added
+- Lane health, a new view: the context each working session carries. Every step re-reads the whole context from the
+  cache, so a session at 160k pays about twice per step what one at 80k does. Per session: the last response's context
+  (input, cache reads and cache writes) on a meter that turns amber and then red, a line of its last 12 steps with the
+  tokens it grows by per step, its steps so far, and its list price in the range (today, since yesterday, 7 days).
+- The context meter also sits on every live session's row: the Team board, the seat page, the dock under the floor and
+  the session's own page (where it replaces the "Context N%" pill).
+- "Save and restart" on a session past amber: the office asks it, through its message socket, to write its STATE file
+  with what is done and what is next and end its turn. An office lane then starts again fresh from STATE (the runner
+  now honours that request once per run, up to 6 times a lane, instead of calling a clean exit finished); a terminal
+  session is only asked to write its notes. Nothing is ever stopped by force.
+- Settings, Lane health: the amber and red sizes (120k and 160k by default), when to flag a session's helpers (more
+  than 10) and spend that shipped nothing ($50), and "Save and restart on its own" (off by default): each office lane
+  past red is asked once, and the news says so.
+- `GET /api/health?range=today|2|7`: sessions with their context, helpers (count, models, share of tokens, Opus
+  helpers that only read), list price, shipped items and $ per shipped item, plus the ones that spent a lot and shipped
+  nothing. `GET /api/workstreams?range=7|30`: spend per workstream, from ordered glob rules on the project folder name in
+  `~/.config/claude-office/workstreams.json` (`docs/workstreams.example.json` is an empty example).
+  `POST /api/health/restart {seat, id}`.
+- The live tracker counts a big transcript's steps in its unread middle with a byte search, so a long session's step
+  count is right from the first look without reading it all.
+
 ## [3.193.0] - 2026-11-28
 
 ### Fixed

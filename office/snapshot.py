@@ -6,6 +6,7 @@ runner use to ask the divider for a seat without starting the whole office.
 """
 from __future__ import annotations
 
+import contextlib
 import fnmatch
 import json
 import math
@@ -19,6 +20,7 @@ import time
 from collections import deque
 from pathlib import Path
 
+from . import health as lanehealth
 from . import announce, asks, brain, budgets, rescue, cabinet, checkpoint, config, egress, prelimit, promises, divider, forecast, lanes, loose, prs, risk, sdnotify, seats as seatmod, sessions, standup, trust, weeks
 from .career import CATALOGUE, Career
 from . import save as save_mod
@@ -384,6 +386,9 @@ class Office(LiveOffice):
         self.promises = promises.Promises(config.STATE_DIR / "promises.json")   # the CEO's promises, kept by lanes' reports
         self.nudged: dict = {}                      # session id -> when the stuck rescuer nudged it (rescue.py)
         self.prelimit = prelimit.PreLimit(config.STATE_DIR / "prelimit.json")   # lanes asked to save their notes before a limit
+        self.health_asked = lanehealth.Restarter(config.STATE_DIR / "health.json")   # sessions asked to save and restart (lane health)
+        self.health_helpers = lanehealth.Helpers()
+        self._health_folders: tuple = (0.0, {})     # (when, session id -> its transcript folder)
         self._gh_map: tuple = (0.0, {})            # (when, repo folder name -> owner/name on GitHub)
         self.events: deque = deque(maxlen=400)
         self._events_path = config.STATE_DIR / "events.jsonl"
@@ -668,6 +673,9 @@ class Office(LiveOffice):
                 label = next((s.get("label") or s["id"] for s in seats_out if s["id"] == sid), sid)
                 self.emit("checkpoint", f"Asked {', '.join(names[:3])}{' and more' if len(names) > 3 else ''} on {label} to write "
                           f"{'its' if len(names) == 1 else 'their'} notes before its {window} runs out", sid)
+            for seat, name, k in self.health_asked.auto(seats_out, lane_list, cfg, now, self._ask_restart):
+                self.emit("checkpoint", f"Asked {name} on {seat.get('label') or seat['id']} to save its notes and start fresh "
+                          f"(its context was {k}k tokens)", seat["id"])
         self._mark("lanes")
         evaluation = divider.evaluate(seats_out, div, limited_until=limits, now=now)
         if evaluation["pick"] and not getattr(self, "_pick_was", None) and any(l.get("status") == "waiting" for l in lane_list if isinstance(l, dict)):
@@ -684,7 +692,7 @@ class Office(LiveOffice):
                                       "report_status": x.get("report_status")})
         snap = {
             "now": now,
-            "office": {"started_at": self.started_at, "version": "3.193.0", "name": cfg.get("office_name"), "ceo": cfg.get("ceo"), "config_error": cfg.get("config_error"),
+            "office": {"started_at": self.started_at, "version": "3.194.0", "name": cfg.get("office_name"), "ceo": cfg.get("ceo"), "config_error": cfg.get("config_error"),
                        "default_workdir": cfg.get("default_workdir"),
                        "lane_defaults": {k: cfg["lane_defaults"].get(k) for k in ("model", "permission_mode")},
                        "lane_policy": lanes.policy(cfg),
@@ -718,6 +726,8 @@ class Office(LiveOffice):
             l["trust"] = next((v for v in (self.trust.get(x) for x in reversed(sids)) if v), None) if l.get("report_status") else None
             l["spent"] = self.tokens.spent(sids) if sids else None
             l["shipped"] = self.tokens.shipped_for(sids) if sids else None
+        hs = lanehealth.settings(cfg)                          # the context meter's amber and red, in thousands (lane health)
+        snap["office"]["context_k"] = [hs["amber_k"], hs["red_k"]]
         snap["office"]["shipped_today"] = (self.tokens.shipped_on(time.strftime("%Y-%m-%d", time.localtime(now)), {s["id"] for s in seats_out},
                                                                   next((s["id"] for s in seats_out if s.get("kind") == "codex"), None))
                                            if self.tokens.scanned_at else None)
@@ -1142,6 +1152,77 @@ class Office(LiveOffice):
         self.loose.note(cwds + lane_dirs + list(self.tokens.cwds))
         live = {x.get("cwd") for s in snap.get("seats", []) for x in s.get("sessions", []) if x.get("live", True) and x.get("cwd")}
         return self.loose.view(self.loose.known(self.cfg.get("repos") or []), live, force)
+
+    # -- lane health (health.py) --------------------------------------------------------------------------------------
+    def _health_ledger(self, days: int, live: set) -> tuple[dict, dict]:
+        """A copy of the ledger's sessions with spend or tokens in the last `days` days (or live), taken under its lock
+        so a scan can go on while the view is built; and each session's transcript folder (cached a minute)."""
+        keep = set(lanehealth.days_back(days))
+        out = {}
+        with self.tokens.lock:
+            src = self.tokens._serve or self.tokens.data
+            for sid, r in src["sessions"].items():
+                if sid in live or any(d in keep for d in (r.get("d") or {})):
+                    out[sid] = {k: (dict(v) if isinstance(v, dict) else v) for k, v in r.items() if k in ("$", "d", "g", "x", "p", "s", "f", "c")}
+            files = list(src.get("files") or {}) if time.time() - self._health_folders[0] > 60 else None
+        if files is not None:
+            self._health_folders = (time.time(), lanehealth.session_folders(files))
+        return {"sessions": out}, self._health_folders[1]
+
+    def health_view(self, rng: str = "2") -> dict:
+        snap = self.get() or {}
+        live = {x["id"] for s in snap.get("seats", []) for x in s.get("sessions", []) if x.get("id") and x.get("live", True)}
+        ledger, folders = self._health_ledger(lanehealth.RANGES[rng], live)
+        out = lanehealth.view(snap, ledger, folders, self.health_helpers, self.cfg, rng)
+        for r in out["sessions"]:
+            r["asked_at"] = self.health_asked.asked(r["id"])
+        out["scanning"] = not self.tokens.scanned_at
+        return out
+
+    def workstreams_view(self, days: int = 7) -> dict:
+        snap = self.get() or {}
+        ledger, _ = self._health_ledger(max(days, 14), set())
+        out = lanehealth.workstreams(ledger, days, lane_list=snap.get("lanes", []))
+        out["scanning"] = not self.tokens.scanned_at
+        return out
+
+    def _ask_restart(self, seat: dict, x: dict, lane: dict | None) -> int:
+        """Ask one session to write its STATE and end its turn; an office lane then starts again fresh (lanes.py).
+        Returns its context in thousands of tokens."""
+        inbox = getattr(self, "inbox", None)
+        if inbox is None or not messaging.valid_target(x.get("socket")):
+            raise ValueError("That session cannot take messages right now")
+        ctx = (x.get("context") or {}).get("now")
+        if lane:
+            lanes.request_restart(lane["id"], ctx)
+        try:
+            msg_id = messaging.send(x["socket"], lanehealth.text_for(ctx), inbox.address, self.cfg.get("message_from_name") or "Claude Office")
+        except Exception:
+            if lane:                                       # not delivered: no restart waits for a run that was never asked
+                with contextlib.suppress(OSError):
+                    (lanes.lane_dir(lane["id"]) / "RESTART").unlink()
+            raise
+        inbox.record_out(msg_id, x["socket"], seat["id"], x["id"], lanehealth.text_for(ctx))
+        return round((ctx or 0) / 1000)
+
+    def health_restart(self, seat_id: str, sid: str) -> dict:
+        """The CEO's "Save and restart" on one session."""
+        if self.demo:
+            raise ValueError("The demo office leaves its sessions as they are")
+        snap = self.get() or {}
+        seat = next((s for s in snap.get("seats", []) if s["id"] == seat_id), None)
+        x = next((y for y in (seat or {}).get("sessions", []) if y.get("id") == sid and y.get("live", True)), None)
+        if not seat or not x:
+            raise ValueError("That session is not running")
+        if x.get("talk") not in ("direct", "review"):
+            raise ValueError("That session cannot take messages right now")
+        lane = next((l for l in snap.get("lanes", []) if l.get("pid") and l.get("pid") == x.get("pid")), None) \
+            if x.get("talk") == "direct" else None
+        k = self._ask_restart(seat, x, lane)
+        self.health_asked.note(sid, time.time())
+        self.emit("checkpoint", f"CEO asked {x.get('name') or 'a session'} on {seat.get('label') or seat_id} to save its notes"
+                  f"{' and start fresh' if lane else ''} (its context was {k}k tokens)", seat_id)
+        return {"ok": True, "delivery": x["talk"], "restart": bool(lane), "context_k": k}
 
     def tokens_view(self, rng: str = "all", seat: str | None = None, all_sessions: bool = False) -> dict:
         snap = self.get() or {}

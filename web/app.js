@@ -32,6 +32,7 @@ import { makeArcade } from "./ui/arcade.js";
 import { makeRadio } from "./ui/radio.js";
 import { makeCards } from "./ui/charcard.js";
 import { renderTokens } from "./ui/tokens.js";
+import { renderHealth, ctxChip, bindRestart, HEALTH_TABS } from "./ui/health.js";
 import { makeBurn } from "./ui/burn.js";
 import { makeAlarms } from "./ui/alarms.js";
 import { hydrateStickers } from "./engine/stickers.js";
@@ -48,6 +49,16 @@ const prefs = Object.assign({ theme: "dark", motion: matchMedia("(prefers-reduce
 let snap = null, view = { kind: "ceo" }, liveMode = "connecting";
 const details = new Map(), histCache = new Map(), statsCache = new Map(), inflight = new Set();
 const tokens = new Map();   // "range|seat" -> {data, at}
+const healthData = new Map();   // "h<range>" or "w<days>" -> {data, at} (lane health)
+function healthGet(k, url, force) {
+  const c = healthData.get(k);
+  if ((force || !c || Date.now() - c.at > (c.data && c.data.scanning ? 5000 : 30000)) && !inflight.has(k)) {
+    inflight.add(k);
+    fetch(url).then(r => r.ok ? r.json() : null).then(d => { healthData.set(k, { data: d, at: Date.now() }); inflight.delete(k); if (prefs.view === "health") renderMain(); })
+      .catch(() => { healthData.set(k, { data: null, at: Date.now() }); inflight.delete(k); });
+  }
+  return c ? c.data : null;
+}
 let week = null;
 let loose = null;          // the last /api/loose answer and when it came
 let prsData = null;        // the last /api/prs answer and when it came
@@ -150,6 +161,10 @@ const app = {
     return c ? c.data : null;
   },
   tokenMetric: () => prefs.tokenMetric || "all",
+  // Lane health (/api/health, /api/workstreams): refreshed every 30 s while the view is open; force after an action.
+  healthCache: (rng = "2", force = false) => healthGet("h" + rng, `/api/health?range=${encodeURIComponent(rng)}`, force),
+  workstreamsCache: (days = "7", force = false) => healthGet("w" + days, `/api/workstreams?range=${encodeURIComponent(days)}`, force),
+  healthTabs: () => HEALTH_TABS.filter(([t]) => t === "context"),
   // The filing cabinet (/api/cabinet): a search, its results, and more of them on request.
   cabinetCache: (q = "", seat = "", offset = 0) => {
     const k = `${q}|${seat}|${offset}`, c = cabinet.get(k);
@@ -1149,7 +1164,7 @@ function renderRightNow() {
   const rows = snap.seats.flatMap(s => live(s).filter(x => x.state in order).map(x => ({ s, x })))
     .sort((a, b) => order[a.x.state] - order[b.x.state] || (b.x.updated_at || 0) - (a.x.updated_at || 0)).slice(0, 12);
   const w = rows.filter(r => r.x.state === "working" || r.x.state === "waiting").length, o = rows.length - w;
-  const sig = JSON.stringify([prefs.privacy, rows.map(r => [saidNew(r.s, r.x), r.x.id, r.x.state, r.x.activity, r.x.name, r.x.phase, r.x.tasks && r.x.tasks.done + "/" + r.x.tasks.total, Math.floor((snap.now - (r.x.started_at || snap.now)) / 60)])]);
+  const sig = JSON.stringify([prefs.privacy, rows.map(r => [saidNew(r.s, r.x), r.x.id, r.x.state, r.x.activity, r.x.name, r.x.phase, r.x.tasks && r.x.tasks.done + "/" + r.x.tasks.total, Math.floor((snap.now - (r.x.started_at || snap.now)) / 60), r.x.context && Math.round(r.x.context.now / 1000)]), (snap.office || {}).context_k]);
   if (sig === rnSig) return;
   rnSig = sig;
   $("rnCount").textContent = rows.length ? `${w} at work${o ? `, ${o} stopped` : ""}` : "";
@@ -1168,7 +1183,7 @@ function renderRightNow() {
     return `<button class="rn st-${x.state}" data-seat="${esc(s.id)}" data-id="${esc(x.id)}" data-spot="${esc(s.id)}" style="--seat:${s.color}" title="${esc(x.name)}: ${esc(act)}${saidNew(s, x) ? " (said something new)" : ""}">
       <span class="av"><i data-portrait="${esc(x.id)}|${esc(s.color)}|${x.kind === "desk" ? "headset" : ""}"></i></span>
       <span class="rn-body"><span class="rn-top"><i class="sdot ${x.state}" title="${STATE[x.state]}"></i><b>${esc(x.name.replace(/^wt-/, ""))}</b>${saidNew(s, x) ? `<i class="rn-new" title="Said something new since you last looked"></i>` : ""}${x.state === "working" ? "" : `<span class="rn-state">${STATE[x.state]}</span>`}</span>
-      <span class="rn-act">${esc(act)}</span><span class="rn-meta"><span class="rn-who">${esc(p.name)}</span> · ${x.kind === "lane" ? "lane" : "terminal"}${age ? " · " + age : ""}${x.phase ? ` · <span class="ph ph-${x.phase.replace(" ", "-")}">${x.phase}</span>` : x.tasks ? ` · ${x.tasks.done}/${x.tasks.total} tasks` : ""}</span></span></button>`;
+      <span class="rn-act">${esc(act)}</span><span class="rn-meta">${ctxChip(x, (snap.office || {}).context_k, { compact: true })}<span class="rn-who">${esc(p.name)}</span> · ${x.kind === "lane" ? "lane" : "terminal"}${age ? " · " + age : ""}${x.phase ? ` · <span class="ph ph-${x.phase.replace(" ", "-")}">${x.phase}</span>` : x.tasks ? ` · ${x.tasks.done}/${x.tasks.total} tasks` : ""}</span></span></button>`;
   }).join("");
   hydratePortraits(el, 3);
   requestAnimationFrame(() => el.classList.toggle("more", el.scrollWidth > el.clientWidth + 4 && el.scrollLeft + el.clientWidth < el.scrollWidth - 4));
@@ -1418,13 +1433,13 @@ async function installApp() {
 
 // ------------------------------------------------------------------------------------------------ views
 function setView(v) {
-  if (!["floor", "timeline", "board", "stats", "tokens", "lanes"].includes(v)) v = "floor";
+  if (!["floor", "timeline", "board", "stats", "tokens", "lanes", "health"].includes(v)) v = "floor";
   if (v !== "floor" && document.body.classList.contains("tv")) floor.setTv(false);   // TV mode is the floor alone
   if (v !== "floor" && typeof replay !== "undefined" && replay.active()) replay.close();   // replay lives on the floor
   mainDrawn.delete(v);
   setPref("view", v);
   document.querySelectorAll(".tab").forEach(t => t.classList.toggle("on", t.dataset.view === v));
-  for (const [k, id] of [["floor", "viewFloor"], ["timeline", "viewTimeline"], ["board", "viewBoard"], ["stats", "viewStats"], ["tokens", "viewTokens"], ["lanes", "viewLanes"]]) $(id).hidden = k !== v;
+  for (const [k, id] of [["floor", "viewFloor"], ["timeline", "viewTimeline"], ["board", "viewBoard"], ["stats", "viewStats"], ["tokens", "viewTokens"], ["lanes", "viewLanes"], ["health", "viewHealth"]]) $(id).hidden = k !== v;
   if (v === "timeline") loadHistory(prefs.tlHours);
   if (v === "stats") loadStats(prefs.statsDay);
   renderMain();
@@ -1437,18 +1452,22 @@ function renderMain(fromSnap) {
   if (v === "floor") return;
   if (fromSnap && !mainDrawn.has(v)) fromSnap = false;
   mainDrawn.add(v);
-  const el = $({ timeline: "viewTimeline", board: "viewBoard", stats: "viewStats", tokens: "viewTokens", lanes: "viewLanes" }[v]);
+  const el = $({ timeline: "viewTimeline", board: "viewBoard", stats: "viewStats", tokens: "viewTokens", lanes: "viewLanes", health: "viewHealth" }[v]);
   if (v === "lanes") {                                  // the lanes board: drawn again only when a lane changes
     const sig = JSON.stringify([(snap.lanes || []).map(l => [l.id, l.status, l.seat, l.report_status, l.backlog_pos, l.trust && l.trust.level, l.spent && l.spent.tokens]), (snap.promises || {}).open, prefs.privacy, Math.floor(snap.now / 60)]);   // and each minute, for the times
     if (fromSnap && (sig === lanesSig || (document.activeElement && document.activeElement.id === "lbFind"))) return;   // never under someone typing
     lanesSig = sig; keepFocus(el, () => renderLanesBoard(el, app, (s) => panels.persona(s)));
     return;
   }
-  if (v === "board") { const sig = JSON.stringify(snap.seats.map(s => [s.status, s.usage && [s.usage.five_hour, s.usage.weekly], live(s).map(x => [x.id, x.state, x.activity])])) + prefs.privacy; if (fromSnap && sig === mainSig) return; mainSig = sig; keepFocus(el, () => renderBoard(el, app)); }
+  if (v === "board") { const sig = JSON.stringify(snap.seats.map(s => [s.status, s.usage && [s.usage.five_hour, s.usage.weekly], live(s).map(x => [x.id, x.state, x.activity, x.context && Math.round(x.context.now / 1000)])])) + prefs.privacy; if (fromSnap && sig === mainSig) return; mainSig = sig; keepFocus(el, () => renderBoard(el, app)); }
   // Timeline and Today come from their own endpoints: refresh them on a clock (they redraw when the data lands),
   // keeping the old picture on screen meanwhile.
   else if (v === "timeline") { if (fromSnap) { const c = histCache.get(prefs.tlHours); if (!c || Date.now() - c.at > 60000) loadHistory(prefs.tlHours); return; } renderTimeline(el, app); }
   else if (v === "tokens") { if (fromSnap) { app.tokensCache(prefs.tokRange || "30", prefs.tokSeat || null); return; } renderTokens(el, app); }
+  else if (v === "health") {                            // lane health: the data comes on its own clock; snapshots only refresh it
+    if (fromSnap) { if ((prefs.hlTab || "context") === "streams") app.workstreamsCache(prefs.hlWsRange || "7"); else app.healthCache(prefs.hlRange || "2"); return; }
+    keepFocus(el, () => renderHealth(el, app));
+  }
   else if (v === "stats") { if (fromSnap) { const c = statsCache.get(prefs.statsDay || "today"); if (!prefs.statsDay && (!c || Date.now() - c.at > 120000)) loadStats(null); return; } renderStats(el, app); }
 }
 
@@ -1515,6 +1534,7 @@ function bindCommon(p) {
     openRemind({ kind, ref }, label, label.replace(/^when /, "").replace(/^./, c => c.toUpperCase()));
   }));
   p.querySelectorAll("[data-remind-new]").forEach(b => b.addEventListener("click", () => openRemind()));
+  bindRestart(p, app, () => pollOnce());               // lane health's "Save and restart" on a session's page
   p.querySelectorAll("[data-remind-del]").forEach(b => b.addEventListener("click", async () => {
     try { await app.post("/api/reminders", { action: "delete", id: b.dataset.remindDel }); pollOnce(); } catch (e) { toast("Could not delete it: " + e.message, "bad"); }
   }));
@@ -1793,7 +1813,7 @@ $("btnPalette").innerHTML = `${icon("search", 17)}<span class="lbl">Search</span
 $("btnHire").innerHTML = `${icon("plus", 17)}<span>Hire</span>`;
 $("btnMenu").innerHTML = icon("menu", 19);
 document.querySelectorAll(".tab").forEach(t => {
-  const [ic, label] = { floor: ["floor", "Floor"], timeline: ["timeline", "Timeline"], board: ["users", "Team"], stats: ["trophy", "Today"], tokens: ["flame", "Tokens"], lanes: ["briefcase", "Lanes"] }[t.dataset.view];
+  const [ic, label] = { floor: ["floor", "Floor"], timeline: ["timeline", "Timeline"], board: ["users", "Team"], stats: ["trophy", "Today"], tokens: ["flame", "Tokens"], lanes: ["briefcase", "Lanes"], health: ["heart", "Lane health"] }[t.dataset.view];
   t.innerHTML = `${icon(ic, 17)}${label}`;
   t.addEventListener("click", () => { sound.play("click"); setView(t.dataset.view); });
 });

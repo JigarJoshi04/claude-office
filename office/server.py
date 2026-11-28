@@ -21,7 +21,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import askabout, asks, brain, checkpoint, coach, conversation, export, peer, rescue, config, divider, lanes, messaging, sdnotify, sessions, talk, settings, tokens
+from . import askabout, asks, brain, checkpoint, coach, conversation, export, health, peer, rescue, config, divider, lanes, messaging, sdnotify, sessions, talk, settings, tokens
 from . import reminders as reminders_mod
 
 MAX_BODY = 256 * 1024
@@ -194,7 +194,7 @@ class Handler(BaseHTTPRequestHandler):
     port = config.DEFAULT_PORT
     demo = False
     same_user = True       # only this Unix user (peer.py); config "same_user_only": false turns it off
-    server_version = "ClaudeOffice/3.193.0"
+    server_version = "ClaudeOffice/3.194.0"
 
     def log_message(self, fmt, *args):  # quiet: the office polls every few seconds
         pass
@@ -371,6 +371,18 @@ class Handler(BaseHTTPRequestHandler):
                 if rng not in tokens.RANGES and not re.fullmatch(r"m:\d{4}-(0[1-9]|1[0-2])", rng):
                     raise ValueError("range must be today, 7, 30, 90, all or m:YYYY-MM")
                 return self._json(200, self.office.tokens_view(rng, seat, q.get("sessions") == "all"))
+            if url.path == "/api/health":                   # lane health: context, helpers, $ per shipped item (health.py)
+                rng = q.get("range", "2")
+                if rng not in health.RANGES:
+                    raise ValueError("range must be today, 2 or 7")
+                hv = getattr(self.office, "health_view", None)
+                return self._json(200, hv(rng) if hv else {"range": rng, "sessions": [], "burned": [], "top": [], "totals": {}})
+            if url.path == "/api/workstreams":              # spend per workstream (health.workstreams)
+                days = _number(q.get("range", "7"), "range must be 7 or 30")
+                if days not in health.WS_RANGES:
+                    raise ValueError("range must be 7 or 30")
+                wv = getattr(self.office, "workstreams_view", None)
+                return self._json(200, wv(days) if wv else {"days": days, "rows": [], "configured": False})
             if url.path == "/api/shipped":                  # what shipped on a day, item by item
                 day = q.get("day", time.strftime("%Y-%m-%d"))
                 if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", day):
@@ -666,6 +678,8 @@ class Handler(BaseHTTPRequestHandler):
                                                                   "ranking": ev["ranking"]}})
             if path == "/api/message":
                 return self._json(200, talk.send(self.office, body, seat_ids))
+            if path == "/api/health/restart":             # "Save and restart": write STATE, end the turn, start fresh (health.py)
+                return self._json(200, self.office.health_restart(str(body.get("seat", "")), str(body.get("id", ""))))
             if path == "/api/open":                        # a folder, the editor or a terminal on your desktop (opener.py)
                 from . import opener
                 return self._json(200, opener.open_target(self.office, body))

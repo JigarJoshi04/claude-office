@@ -448,6 +448,15 @@ def task_view(tr) -> dict | None:
             "items": [{"subject": x["subject"], "status": x["status"]} for x in shown]}
 
 
+def context_view(tr) -> dict | None:
+    """Lane health's meter: the last response's context (input, cache reads and writes), its last 12 values for the
+    trend, and the main conversation's steps (API responses) so far."""
+    if not tr or not tr.context:
+        return None
+    return {"now": tr.context, "trend": [c for _, c in tr.ctx_hist[-12:]], "steps": tr.turns,
+            "window": prices.context_window(tr.model)}
+
+
 def cache_view(tr) -> dict | None:
     """The session's prompt cache: until when it is warm, the context it holds, and what a reply saves while it is
     warm (a cooled cache is written again at the cache-write price instead of read at the cache-read price)."""
@@ -463,7 +472,7 @@ class TranscriptState:
     __slots__ = ("path", "offset", "size", "mtime", "title", "first_prompt", "last_prompt", "model",
                  "last_ts", "activity", "activity_kind", "recent", "tool_calls", "ledger", "seen_ids",
                  "limited_at", "limit_text", "last_text", "partial", "ino", "fresh_total", "cache_at", "cache_ttl", "context",
-                 "tasks", "task_pending", "helpers", "helpers_done", "repeat", "screen", "test_id", "test_ok", "test_at", "risks", "steps", "edit_at", "edits")
+                 "tasks", "task_pending", "helpers", "helpers_done", "repeat", "screen", "test_id", "test_ok", "test_at", "risks", "steps", "edit_at", "edits", "turns", "ctx_hist")
 
     def __init__(self, path: Path):
         self.path = path
@@ -503,6 +512,8 @@ class TranscriptState:
         self.steps: list[str] = []     # the last main-chain tool calls by kind (step_kind), for its phase
         self.edit_at = None            # its last code change (a main-chain edit), for trust.py
         self.edits: dict = {}          # file path -> when it last wrote it (the last 30), for the collision alarm
+        self.turns = 0                 # the main conversation's API responses so far (its steps; lane health)
+        self.ctx_hist: list = []       # (when, context) of its last 24 responses: the context's trend
 
     # -- parsing -------------------------------------------------------------------------------------------
     def feed_line(self, line: bytes) -> None:
@@ -589,6 +600,9 @@ class TranscriptState:
                 self.cache_at = max(self.cache_at or 0, ts)
                 self.context = int(usage.get("input_tokens") or 0) + int(usage.get("cache_read_input_tokens") or 0) \
                     + int(usage.get("cache_creation_input_tokens") or 0)
+                self.turns += 1
+                self.ctx_hist.append((ts, self.context))
+                del self.ctx_hist[:-24]
         for c in content:
             if not isinstance(c, dict):
                 continue
@@ -738,6 +752,21 @@ def task_lines(f, start: int, end: int) -> list[bytes]:
     return [found[k] for k in sorted(found)]
 
 
+_REQUEST_ID = re.compile(rb'"requestId":\s*"(req_\w+)"')
+
+
+def middle_turns(f, start: int, end: int) -> int:
+    """How many API responses lie between two offsets: one request id each (a response written as several lines
+    repeats it), found by a byte search rather than read line by line."""
+    import mmap
+    try:
+        mm = mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ)
+    except (ValueError, OSError):
+        return 0
+    with mm:
+        return len({m.group(1) for m in _REQUEST_ID.finditer(mm, start, max(start, end))})
+
+
 class TranscriptCache:
     def __init__(self):
         self._states: dict[str, TranscriptState] = {}
@@ -762,16 +791,22 @@ class TranscriptCache:
             if st.size < 0 and stat.st_size > HEAD_BYTES + TAIL_BYTES:
                 # First look at a big transcript: the head has the task, the tail has the present.
                 head = f.read(HEAD_BYTES)
-                for line in head.split(b"\n")[:-1]:
+                head_lines = head.split(b"\n")
+                for line in head_lines[:-1]:
                     st.feed_line(line)
+                mid_from = HEAD_BYTES - len(head_lines[-1])   # the line the head cut off belongs to the middle
+                turns = st.turns                            # (the middle's steps are counted below, once)
                 for line in task_lines(f, HEAD_BYTES, stat.st_size - TAIL_BYTES):   # the task list, from the middle too
                     st.feed_line(line)
+                st.turns = turns
                 st.recent.clear()
                 st.ledger.clear()
+                st.ctx_hist.clear()                         # the trend is the present's, not the head's
                 st.offset = stat.st_size - TAIL_BYTES
                 f.seek(st.offset)
                 f.readline()  # skip the partial line we landed in
                 st.offset = f.tell()
+                st.turns += middle_turns(f, mid_from, st.offset)   # and the steps taken in between (lane health)
             f.seek(st.offset)
             chunk = f.read()
         end = st.offset + len(chunk)
@@ -910,6 +945,7 @@ def list_sessions(seat: dict, cache: TranscriptCache, now: float | None = None) 
             "tokens_1h": tr.tokens(now - 3600) if tr else None,
             "tokens_5h": tr.tokens(now - 5 * 3600) if tr else None,
             "cache": cache_view(tr),
+            "context": context_view(tr),
             "tasks": task_view(tr),
             "helpers": [{"desc": h["desc"], "since": h["since"]} for h in tr.helpers.values()
                         if (h["since"] or now) > now - 6 * 3600][:8] if tr else [],

@@ -926,6 +926,33 @@ def _wait_until_seated(seat: dict, proc, timeout: float = 30.0) -> str | None:
     return None
 
 
+RESTART_MAX = 6     # save-and-restarts per lane: one that keeps outgrowing its context still ends one day
+
+
+def request_restart(lane_id: str, context: int | None = None) -> None:
+    """Lane health's "save and restart": the lane has been asked to write its STATE and end its turn. When that run
+    ends cleanly, the runner starts it again fresh from STATE instead of calling it finished (see take_restart)."""
+    d = lane_dir(lane_id)
+    if not (d / "lane.json").is_file():
+        raise ValueError("Unknown lane")
+    tmp = d / "RESTART.tmp"
+    tmp.write_text(json.dumps({"at": time.time(), "context": context}))
+    os.replace(tmp, d / "RESTART")
+
+
+def take_restart(d: Path, lane: dict) -> bool:
+    """True once for a restart asked during the run that just ended (an older request is dropped), within RESTART_MAX."""
+    p = d / "RESTART"
+    try:
+        at = float(json.loads(p.read_text()).get("at") or 0)
+    except (OSError, ValueError, AttributeError, TypeError):
+        return False
+    with contextlib.suppress(OSError):
+        p.unlink()
+    started = float((lane.get("runs") or [{}])[-1].get("started_at") or 0)
+    return at >= started and lane.get("restarts", 0) < RESTART_MAX
+
+
 def run_lane(lane_id: str) -> int:
     """Supervise one lane until it reports, gets stopped, or fails three times."""
     cfg = config.load_config()
@@ -1037,10 +1064,11 @@ def run_lane(lane_id: str) -> int:
         finally:
             if log:
                 log.close()
+        restart = rc == 0 and take_restart(d, lane)      # asked to save its notes and start fresh (lane health)
         if out:
             with open(d / "lane.log", "ab") as f:
                 f.write(out)
-            if not (d / "REPORT.md").exists() and rc == 0:
+            if not (d / "REPORT.md").exists() and rc == 0 and not restart:
                 head = b"STATUS: DONE - replied\n\n" if lane.get("resume_session") else b"STATUS: DONE - see summary\n\n"
                 (d / "REPORT.md").write_bytes(head + out)
         lane = load_lane(lane_id) or lane
@@ -1051,6 +1079,15 @@ def run_lane(lane_id: str) -> int:
         tail = _log_tail(lane_id, since=run_from)
         if (d / "REPORT.md").exists() and (d / "REPORT.md").stat().st_size:
             continue  # top of loop records done/blocked
+        if restart:                                        # its STATE is written: a fresh conversation picks it up
+            lane["restarts"] = lane.get("restarts", 0) + 1
+            lane["runs"][-1]["ended_by"] = "save and restart"
+            lane.update(resume_session=None, fork=False)
+            lane.pop("warm_from", None)
+            save_lane(lane)
+            _log(lane_id, "saved its notes for a fresh start (lane health); starting again from STATE")
+            fails = 0
+            continue
         if LIMIT_RE.search(tail):
             until = parse_reset(tail)
             mark_limited(seat_id, until)
