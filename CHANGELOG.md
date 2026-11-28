@@ -3,6 +3,12 @@
 All notable changes to Claude Office are documented here, following Keep a Changelog.
 Version entries describe the implemented milestones in repository history, not published GitHub releases.
 
+## [3.193.0] - 2026-11-28
+
+### Fixed
+- The Pace card's red label counted seats whose week is already spent as running out early. It now says how many
+  run out before their reset and how many are spent ("3 run out before the reset · 2 spent").
+
 ## [3.192.0] - 2026-11-28
 
 ### Changed

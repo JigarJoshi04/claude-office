@@ -227,9 +227,10 @@ export function makePanels(app) {
   function paceHtml() {
     const snap = S(), { rows, hidden } = paceRows(snap.seats, snap.now);
     if (!rows.length) return "";
-    const bad = rows.filter(r => r.tone === "bad").length;
+    const walls = rows.filter(r => r.state === "runs_out").length, spent = rows.filter(r => r.state === "spent").length;
+    const alarm = [walls ? `${walls} run${walls === 1 ? "s" : ""} out before the reset` : "", spent ? `${spent} spent` : ""].filter(Boolean).join(" · ");
     const top = Math.max(...rows.map(r => r.perDay), 1);
-    return `<section class="b-sec pace-card" aria-label="Pace: the week left per day until each seat resets"><h3 class="b-h">${icon("battery", 16)}Pace<span class="pc-sub">week left per day</span><span class="grow"></span>${bad ? `<span class="pill bad">${bad === 1 ? "1 seat runs" : bad + " seats run"} out early</span>` : ""}</h3>
+    return `<section class="b-sec pace-card" aria-label="Pace: the week left per day until each seat resets"><h3 class="b-h">${icon("battery", 16)}Pace<span class="pc-sub">week left per day</span><span class="grow"></span>${alarm ? `<span class="pill bad">${esc(alarm)}</span>` : ""}</h3>
       <div class="pc-rows">${rows.map(r => { const s = seatById(r.id), p = P(s);
         return `<button class="pc-row ${r.tone}" style="--seat:${esc(s.color)}" data-seat-go="${esc(r.id)}" title="${esc(`${p.name}: ${(s.room || {}).words || ""}${r.perHour != null && r.state !== "learning" ? ` · burning ${r.perHour}% of the week an hour lately` : ""}`)}">
           <span class="pc-name"><i></i>${esc(p.name)}</span>
