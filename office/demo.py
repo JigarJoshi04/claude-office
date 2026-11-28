@@ -243,6 +243,28 @@ def _demo_token_ledger() -> TokenLedger:
     return led
 
 
+def _demo_burn(s: dict, now: float) -> dict:
+    """A made-up recent pace per seat (forecast.burn's shape), so the pace card and seat pages have something to show."""
+    u = s.get("usage") or {}
+    rates = {"claude": (6.0, 0.9), "claude2": (14.0, 2.6), "claude4": (9.0, 0.5), "astra": (4.0, 0.3)}
+    if s["id"] not in rates or s.get("status") in ("limited", "offline"):
+        return {"five_hour": {"state": "flat", "per_hour": 0.0}, "weekly": {"state": "flat", "per_hour": 0.0}}
+    out = {}
+    for key, rate in zip(("five_hour", "weekly"), rates[s["id"]]):
+        w = u.get(key) or {}
+        if w.get("pct") is None:
+            out[key] = {"state": "learning"}
+            continue
+        eta = now + max(0.0, 100 - w["pct"]) / rate * 3600
+        resets = w.get("resets_at")
+        state = "runs_out" if not resets or eta < resets else "lasts"
+        if state == "runs_out" and s.get("status") != "working":
+            state = "paused"                               # as the live office: no alarm on a seat that stopped
+        out[key] = {"state": state, "per_hour": rate, "out_at": eta,
+                    "margin_s": (resets - eta) if resets else None}
+    return out
+
+
 def _demo_par(s: dict, now: float) -> dict:
     """A made-up scorecard: the last six weekly windows and this one so far."""
     from .weeks import grade
@@ -514,6 +536,8 @@ class DemoOffice(LiveOffice):
             s["status"] = Office._seat_status(s, sc, s["sessions"])
             if s["kind"] == "claude":                     # par for the week: a made-up season per seat
                 s["par"] = _demo_par(s, now)
+            s["room"] = divider.room_view(s, now)
+            s["forecast"] = _demo_burn(s, now)
             for x in s["sessions"]:
                 x["talk"] = "none" if s["kind"] in ("codex", "copilot") else ("direct" if x["kind"] == "lane" else "review")
                 x["programme"] = ({"name": "Apollo launch", "url": "https://example.com/mission-control", "key": "apollo"}
@@ -572,7 +596,7 @@ class DemoOffice(LiveOffice):
             {"unit": "lane-supervisor.service", "active": "active", "sub": "running", "description": "Relaunches lanes after a limit"},
             {"unit": "nightly-report.service", "active": "failed", "sub": "failed", "description": "Nightly usage report"},
         ]
-        snap = {"now": now, "office": {"started_at": self.started_at, "version": "3.191.0", "name": self.cfg["office_name"], "ceo": self.cfg["ceo"], "config_error": None,
+        snap = {"now": now, "office": {"started_at": self.started_at, "version": "3.192.0", "name": self.cfg["office_name"], "ceo": self.cfg["ceo"], "config_error": None,
                                        "default_workdir": "/home/you/work",
                                        "lane_defaults": {"model": "opus", "permission_mode": "acceptEdits"},
                                        "lane_policy": {"roots": ["/home/you/work"], "allow_full_trust": True, "memory_max": "50%", "tasks_max": 4096},

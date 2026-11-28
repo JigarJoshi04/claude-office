@@ -227,10 +227,17 @@ go?* Claude Office answers them in one glance, in plain English, and lets you ac
 
 **Running the office**
 - **Load divider**: drag the borders of the split bar to share new lanes between seats. Send a seat on holiday, cap
-  its lanes, or set usage guards. Adapt-to-plan mode shrinks a seat's share as its plan runs out; Spend-the-week-evenly
-  gives more to a seat behind its week (use it or lose it). Keep a seat free in your working hours, and a lane that
-  asks for a model stays off a seat whose week for that model is spent (each seat's page shows its per-model limits).
-  Scripts follow it too: `seat=$(claude-office pick-seat --model opus)`.
+  its lanes, or set usage guards. The default mode, Most week left per day, gives the next lane to the seat with the
+  most of its week left per day until that week resets (95% left with 4.2 days to go is about 23% a day), so seats
+  spend their weeks evenly instead of the first ones in the list hitting the wall; a seat past 70% of its 5-hour
+  window waits behind the fresher ones, and a seat whose week it cannot read counts as an even week. Spend-the-week-evenly scales each seat's share by its week's pace, and a fixed
+  split keeps the shares as set. Keep a seat free in your working hours, and a lane that asks for a model stays off a
+  seat whose week for that model is spent (each seat's page shows its per-model limits).
+  Scripts follow it too: `seat=$(claude-office pick-seat --model opus)`; `--json` gives every seat's row with its
+  blockers, `room_per_day`, `week_left_pct`, `days_to_reset` and a plain-words `reason`.
+- **Pace** (on the briefing): one line per seat on duty, the most week left per day first (the order new lanes go
+  in), with when its week runs out at its recent pace (the last 6 hours of plan readings). A seat whose week runs out
+  before its reset is red. The seat page says the same about its own week.
 - **Hiring desk**: six brief templates, plus your own (Save as a template). *Next up* suggests ready briefs from
   blocked reports, failed lanes and PRs whose checks fail.
   - Share a template as a one-line code (the copy button on it); a teammate pastes it into *Import a code*, sees the
@@ -371,7 +378,9 @@ On start the office makes its folders readable only by you (0700) and the files 
 
 `GET /api/public` (and `claude-office status --json`) is the office with nothing private in it, built from an
 allow-list: the characters' names, states, plan use, levels and counts. Never titles, tasks, prompts, folders,
-sockets, accounts or commands. Two opt-ins in `config.json` build on it:
+sockets, accounts or commands. Each seat's `five_hour` and `weekly` carry `used_pct`, `resets_at`, `runs_out_at` (when
+the window reaches 100% at the seat's recent pace, null when it lasts to its reset, the seat is idle or the pace is
+still being learned) and `burn_per_hour`. Two opt-ins in `config.json` build on it:
 
 - `"beacon": {"path": "~/public_html/office.json"}` writes it to a file every minute, readable by other programs (a
   web server, a screen on another machine). Check its `at` before trusting it: the file stays when the office stops.

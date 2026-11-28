@@ -38,6 +38,22 @@ class PublicViewTests(unittest.TestCase):
         self.assertEqual((s["five_hour"]["used_pct"], s["weekly"]), (40, None))
         self.assertEqual((v["office"]["level"], v["totals"]["needs_you"], v["totals"]["problems"], v["lanes"]), (5, 1, 1, {"running": 2}))   # lanes still to finish (all in the snapshot)
 
+    def test_runs_out_at_from_the_recent_pace_and_null_when_idle(self):
+        sn = snap()
+        now = sn["now"]
+        sn["seats"][0]["usage"]["weekly"] = {"pct": 60, "resets_at": now + 3 * 86400}
+        sn["seats"][0]["forecast"] = {"weekly": {"state": "runs_out", "per_hour": 2.0, "out_at": now + 20 * 3600, "margin_s": 52 * 3600},
+                                      "five_hour": {"state": "lasts", "per_hour": 6.0, "out_at": now + 9 * 3600, "margin_s": -8 * 3600}}
+        s = public.view(sn)["seats"][0]
+        self.assertEqual(s["weekly"], {"used_pct": 60, "resets_at": now + 3 * 86400, "runs_out_at": now + 20 * 3600, "burn_per_hour": 2.0})
+        self.assertEqual((s["five_hour"]["runs_out_at"], s["five_hour"]["burn_per_hour"]), (None, 6.0))   # lasts to its reset
+        self.assertIn(f'claude_office_plan_runs_out_at_seconds{{seat="c2",window="weekly"}} {now + 20 * 3600}', public.metrics(sn))
+        for idle in ({"state": "paused", "per_hour": 2.0, "out_at": now + 3600}, {"state": "flat", "per_hour": 0.0}, {"state": "learning"}, None):
+            sn["seats"][0]["forecast"] = {"weekly": idle}
+            s = public.view(sn)["seats"][0]
+            self.assertEqual((s["weekly"]["runs_out_at"], s["weekly"]["burn_per_hour"]), (None, None), idle)
+            self.assertEqual(s["five_hour"]["runs_out_at"], None)
+
     def test_metrics_lines_and_label_escaping(self):
         text = public.metrics(snap(), {"builds": 3, "p50_ms": 20.0, "p95_ms": 900.0})
         self.assertIn('claude_office_plan_used_percent{seat="c2",window="five_hour"} 40', text)

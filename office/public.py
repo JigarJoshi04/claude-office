@@ -13,6 +13,7 @@ import os
 import tempfile
 from pathlib import Path
 
+from .forecast import runs_out_at
 from .live import public
 
 SCHEMA = 1
@@ -24,21 +25,25 @@ def office_level(seats: list[dict]) -> int:
     return int(math.floor(math.sqrt(max(0, xp) / OFFICE_STEP))) + 1
 
 
-def _window(w) -> dict | None:
+def _window(w, fc=None) -> dict | None:
+    """One plan window: used, when it resets and, at the seat's recent pace (forecast.burn), when it runs out (null
+    when it lasts until the reset, the seat is idle or the pace is still being learned)."""
     if not isinstance(w, dict) or w.get("pct") is None:
         return None
-    return {"used_pct": w.get("pct"), "resets_at": w.get("resets_at")}
+    fc = fc if isinstance(fc, dict) else {}
+    return {"used_pct": w.get("pct"), "resets_at": w.get("resets_at"), "runs_out_at": runs_out_at(fc),
+            "burn_per_hour": fc.get("per_hour") if fc.get("state") in ("runs_out", "lasts") else None}
 
 
 def view(snap: dict) -> dict:
     seats = []
     for s in snap.get("seats", []):
-        u, c = s.get("usage") or {}, s.get("career") or {}
+        u, c, fc = s.get("usage") or {}, s.get("career") or {}, s.get("forecast") or {}
         live = [x for x in s.get("sessions", []) if x.get("live", True)]
         seats.append({
             "id": s["id"], "name": s.get("nickname") or s.get("label") or s["id"], "kind": s.get("kind"), "status": s.get("status"),
             "level": c.get("level"), "xp": c.get("xp"),
-            "five_hour": _window(u.get("five_hour")), "weekly": _window(u.get("weekly")),
+            "five_hour": _window(u.get("five_hour"), fc.get("five_hour")), "weekly": _window(u.get("weekly"), fc.get("weekly")),
             "sessions": len(live), "working": sum(1 for x in live if x.get("state") == "working"),
             "stuck": sum(1 for x in live if x.get("state") == "stuck"), "lanes": sum(1 for x in live if x.get("kind") == "lane"),
             "tokens_1h": s.get("tokens_1h"),
@@ -101,6 +106,8 @@ def metrics(snap: dict, perf: dict | None = None) -> str:
           [({"seat": s["id"], "window": w}, (s[w] or {}).get("used_pct")) for s in seats for w in ("five_hour", "weekly")])
     gauge("plan_resets_at_seconds", "When the window resets (Unix time).",
           [({"seat": s["id"], "window": w}, (s[w] or {}).get("resets_at")) for s in seats for w in ("five_hour", "weekly")])
+    gauge("plan_runs_out_at_seconds", "When the window runs out at the seat's recent pace, before it resets (Unix time).",
+          [({"seat": s["id"], "window": w}, (s[w] or {}).get("runs_out_at")) for s in seats for w in ("five_hour", "weekly")])
     gauge("sessions", "Live sessions per seat and state.",
           [({"seat": s["id"], "state": st}, s[st]) for s in seats for st in ("working", "stuck")]
           + [({"seat": s["id"], "state": "all"}, s["sessions"]) for s in seats])

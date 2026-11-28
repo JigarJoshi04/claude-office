@@ -15,7 +15,7 @@ export const TOPICS = [
   { id: "promises", title: "Promises", icon: "flag", go: { kind: "ceo" },
     text: "Promise a lane's work by a time, from its page or the hiring desk. Its own report keeps the promise: kept when the lane (or the last stage of its chain) reports done in time, broken when the time passes first. Due within two hours, it shows in Needs you; a kept one brings a gift. The briefing keeps the record." },
   { id: "divider", title: "The load divider", icon: "sliders", go: { kind: "divider" },
-    text: "The divider decides which seat gets the next lane: each seat's share, its cap, the usage guards, hours it is kept free for you, and the mode: Adapt to plan left, Spend the week evenly (more to a seat behind its week), or a fixed split. Scripts use it too: claude-office pick-seat." },
+    text: "The divider decides which seat gets the next lane: each seat's share, its cap, the usage guards, hours it is kept free for you, and the mode: Most week left per day (the default: the seat with the most of its week left per day until it resets goes first), Spend the week evenly (more to a seat behind its week), or a fixed split. The briefing's Pace card shows that order and when each seat's week runs out at its recent pace. Scripts use it too: claude-office pick-seat." },
   { id: "talk", title: "Talking to a session", icon: "chat", go: null,
     text: "Open a session's Chat to read the conversation and send a message. Office lanes get it at once; terminal sessions hold it for approval at that terminal (Claude Code's own rule). Ask about it (with the analyst on) answers a question from the transcript without telling the session." },
   { id: "tokens", title: "Tokens and API value", icon: "flame", go: { view: "tokens" },

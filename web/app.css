@@ -1964,3 +1964,30 @@ body.locked #seatDuty, body.locked .duty .switch, body.locked [data-handoff] { d
 .pk-cr { font-size: 12px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pk-bar.mid i { background: var(--warn); }
 @container panel (max-width: 380px) { .cc-tiles { grid-template-columns: 1fr 1fr; } .cc-tiles .cc-t:last-child { grid-column: 1 / -1; } .cc-usd { font-size: 26px; } }
+
+/* Pace (pace.js): the week left per day until each seat resets, the order new lanes go in; red when a week runs out early. */
+.pace-card .b-h .pc-sub { font-size: 12.5px; font-weight: 500; color: var(--muted); letter-spacing: 0; }
+.pc-rows { display: grid; grid-template-columns: minmax(72px, .9fr) max-content minmax(40px, 1fr) max-content max-content; column-gap: 14px; row-gap: 4px; }
+.pc-row { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: center;
+  width: 100%; padding: 9px 12px; border: 0; border-radius: 12px; font: inherit; font-size: 13.5px; color: var(--text); text-align: left; cursor: pointer;
+  background: transparent; transition: background .15s; }
+.pc-row:hover, .pc-row:focus-visible { background: var(--surface-2); }
+.pc-name { display: flex; align-items: center; gap: 8px; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pc-name i { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--seat); }
+.pc-day { display: flex; align-items: baseline; gap: 4px; min-width: 70px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.pc-day b { font-size: 15px; font-weight: 650; } .pc-day small { font-size: 11.5px; color: var(--muted); }
+.pc-bar { height: 6px; border-radius: 99px; background: var(--surface-3); overflow: hidden; }
+.pc-bar i { display: block; height: 100%; border-radius: 99px; background: color-mix(in srgb, var(--seat) 75%, var(--surface-3)); }
+.pc-detail { color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pc-out { justify-self: end; color: var(--muted); white-space: nowrap; }
+.pc-row.bad { box-shadow: inset 3px 0 0 var(--bad); background: color-mix(in srgb, var(--bad) 7%, transparent); }
+.pc-row.bad .pc-out { color: var(--bad); font-weight: 600; }
+.pc-row.bad .pc-bar i { background: var(--bad); }
+.pc-foot { margin: 8px 12px 0; }
+@container panel (max-width: 640px) {
+  .pc-rows { grid-template-columns: minmax(0, 1fr) auto; }
+  .pc-row { row-gap: 4px; }
+  .pc-bar { grid-column: 1 / -1; grid-row: 3; }
+  .pc-detail { grid-column: 1; grid-row: 2; font-size: 12.5px; }
+  .pc-out { grid-column: 2; grid-row: 2; }
+}

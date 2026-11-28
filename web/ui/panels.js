@@ -23,6 +23,7 @@ import { money, modelName } from "./tokens.js";
 import { P as PALETTE, LOOK_STYLES } from "../engine/sprites.js";
 import { ROOM_TIERS } from "../engine/decor.js";
 import { isCopilot, creditsCard, creditsSummary, creditsBar, usd } from "./copilot.js";
+import { paceRows, paceVerdict, paceDetail, weekBurn, whereWords } from "./pace.js";
 
 const TEMPLATES = [
   { name: "Fix a failing test", ic: "check", title: "Fix failing test: ", brief: "Goal: make the failing test pass without weakening it.\nWhere: <test file or CI job>\nContext: <what changed recently>\nDone when: the test passes locally and the full suite is green.\nVerify: run the suite and paste the summary in the report." },
@@ -220,6 +221,23 @@ export function makePanels(app) {
     return `<section class="b-sec"><h3 class="b-h">${icon("bell", 16)}Reminders<span class="count">${rs.length}</span><span class="grow"></span><button class="btn sm ghost" data-remind-new>${icon("plus", 14)}New</button></h3>
       ${rs.slice(0, 6).map(r => `<div class="rem-row"><span class="grow"><b class="${app.privacy() ? "private" : ""}">${esc(r.text)}</b><small>${esc(when(r))}</small></span>
         <button class="btn sm ghost icon" data-remind-del="${esc(r.id)}" title="Delete this reminder" aria-label="Delete this reminder">${icon("x", 14)}</button></div>`).join("")}</section>`;
+  }
+  // Pace (pace.js): one line per seat on duty, the most week left per day first (the order new lanes go in), red when
+  // its week runs out before the reset at its recent pace.
+  function paceHtml() {
+    const snap = S(), { rows, hidden } = paceRows(snap.seats, snap.now);
+    if (!rows.length) return "";
+    const bad = rows.filter(r => r.tone === "bad").length;
+    const top = Math.max(...rows.map(r => r.perDay), 1);
+    return `<section class="b-sec pace-card" aria-label="Pace: the week left per day until each seat resets"><h3 class="b-h">${icon("battery", 16)}Pace<span class="pc-sub">week left per day</span><span class="grow"></span>${bad ? `<span class="pill bad">${bad === 1 ? "1 seat runs" : bad + " seats run"} out early</span>` : ""}</h3>
+      <div class="pc-rows">${rows.map(r => { const s = seatById(r.id), p = P(s);
+        return `<button class="pc-row ${r.tone}" style="--seat:${esc(s.color)}" data-seat-go="${esc(r.id)}" title="${esc(`${p.name}: ${(s.room || {}).words || ""}${r.perHour != null && r.state !== "learning" ? ` · burning ${r.perHour}% of the week an hour lately` : ""}`)}">
+          <span class="pc-name"><i></i>${esc(p.name)}</span>
+          <span class="pc-day"><b>${Math.round(r.perDay)}%</b><small>a day</small></span>
+          <span class="pc-bar" aria-hidden="true"><i style="width:${Math.max(2, Math.min(100, r.perDay / top * 100)).toFixed(1)}%"></i></span>
+          <span class="pc-detail">${esc(paceDetail(r, snap.now))}</span>
+          <span class="pc-out">${esc(paceVerdict(r, snap.now, dayTime))}</span></button>`; }).join("")}</div>
+      ${hidden ? `<p class="hint pc-foot">${hidden} seat${hidden === 1 ? "" : "s"} on holiday not shown.</p>` : ""}</section>`;
   }
   // A seat about to reset with a lot of its week unused: one quiet card per seat and window, with one-click work for it.
   // It stays out of Needs you (nothing is wrong), and goes once dismissed or once the plan is used.
@@ -435,6 +453,7 @@ export function makePanels(app) {
         : `<div class="g-clear">${icon("check", 16)}All clear. Nothing needs you.</div>`}
       ${reviewQueueHtml(snap.mine)}
       ${promisesHtml(snap.promises)}
+      ${paceHtml()}
       ${setupHtml()}
       ${remindersHtml()}
       ${unusedHtml()}
@@ -590,7 +609,12 @@ export function makePanels(app) {
         <blockquote class="voice">“${esc(vo.line)}”</blockquote>
       </div>
       ${cop ? creditsCard(s, { now: S().now, relTime, refresh: s.id }) : `<div class="prings">${planRing("five_hour", "5 hours")}${planRing("weekly", "This week")}</div>`}
-      ${cop ? "" : (() => { const pc = weekPace(s, S().now); return pc ? `<div class="pace-week ${pc.tone}">${icon(pc.tone === "bad" ? "zap" : pc.tone === "warn" ? "flame" : "check", 15)}<span>${esc(pc.text)}</span></div>` : ""; })()}
+      ${cop ? "" : (() => {
+        // The week at its recent pace (forecast.py) when it has one; else the whole-week straight line (personas.js).
+        const pc = weekPace(s, S().now), wb = weekBurn(s, S().now, dayTime);
+        const tone = wb ? (wb.tone === "bad" ? "bad" : pc ? pc.tone : wb.tone) : pc && pc.tone;
+        const text = wb ? (pc && pc.pace != null && pc.pace < 100 ? whereWords(pc.pace) + " over the week. " : "") + wb.text : pc && pc.text;
+        return text ? `<div class="pace-week ${tone}">${icon(tone === "bad" ? "zap" : tone === "warn" ? "flame" : "check", 15)}<span>${esc(text)}</span></div>` : ""; })()}
       ${s.ghost ? `<div class="pace ghostnote">${icon("eye", 17)}<span><b>Someone else is using this login.</b> Its 5-hour use rose ${Math.round(s.ghost.rise)}% in ${s.ghost.minutes} min with nothing running on this machine: claude.ai, the desktop app or another computer.</span></div>` : ""}
       ${cop ? "" : `<div class="pace ${paceText.cls}">${icon(paceText.ic, 17)}<span>${esc(paceText.t)}</span>${s.kind === "claude" ? `<button class="btn sm ghost" data-refresh="${esc(s.id)}" title="Read the plan now" aria-label="Read the plan now">${icon("refresh", 14)}</button>` : ""}</div>`}
       <div class="stabs" role="tablist" aria-label="${esc(p.name)}">${tabs.filter(([k]) => k !== "career" || s.career).map(([k, label, ic]) => `<button role="tab" data-seat-tab="${k}" aria-selected="${tab === k}" class="${tab === k ? "on" : ""}">${icon(ic, 15)}${label}</button>`).join("")}</div>
@@ -1563,7 +1587,7 @@ export function makePanels(app) {
     const np = dvPreview || S().next_pick, who = np.seat || np.pick;
     return `<div class="pick ${who ? "" : "none"}"><b>${who ? `Next lane → ${esc(nameOf(who))}` : "No seat can take a lane"}</b>${dvPreview ? ` ${pill("preview")}` : ""}
       <div class="why">${esc(humanise(np.why))}</div><div style="margin-top:8px">
-      ${(np.ranking || []).map(r => `<div class="rk"><span>${r.eligible ? icon("check", 14) : icon("x", 14)}</span><span>${esc(nameOf(r.seat))}</span><span>${r.eligible ? `target ${Math.round((r.target ?? r.share) * 100)}% · runs ${r.lanes} · ${r.kind === "copilot" || isCopilot(seatById(r.seat)) ? "billed per credit" : Math.round(r.headroom * 100) + "% plan left"}${(dvPreview ? dv.mode : S().divider.mode) === "pace" && r.pace != null ? " · " + paceWords(r.pace) : ""}` : esc(r.blockers.join(", "))}</span></div>`).join("")}</div></div>`;
+      ${(np.ranking || []).map(r => `<div class="rk"><span>${r.eligible ? icon("check", 14) : icon("x", 14)}</span><span>${esc(nameOf(r.seat))}</span><span>${r.eligible && r.reason && (dvPreview ? dv.mode : S().divider.mode) === "headroom" ? `${esc(r.reason)} · runs ${r.lanes}` : r.eligible ? `target ${Math.round((r.target ?? r.share) * 100)}% · runs ${r.lanes} · ${r.kind === "copilot" || isCopilot(seatById(r.seat)) ? "billed per credit" : Math.round(r.headroom * 100) + "% plan left"}${(dvPreview ? dv.mode : S().divider.mode) === "pace" && r.pace != null ? " · " + paceWords(r.pace) : ""}` : esc(r.blockers.join(", "))}</span></div>`).join("")}</div></div>`;
   }
   function paintPick() { const el = document.getElementById("dvPick"); if (el) el.innerHTML = pickHtml(); }
   function divider() {
@@ -1575,9 +1599,9 @@ export function makePanels(app) {
       ${section("Split", `<div class="split" id="split">${S().seats.map(s => { const c = dv.seats[s.id], on = c.enabled && c.weight > 0;
           return `<div class="seg ${on ? "" : "off"} ${c.weight < 14 ? "narrow" : ""}" title="${esc(P(s).name)} ${c.weight}%" data-seg="${esc(s.id)}" style="--seat:${s.color};flex:0 0 calc(${on ? c.weight : 0}% - 3px)"><i data-portrait="mascot-${esc(s.id)}|${esc(s.color)}|"></i><span>${esc(P(s).name)}<small>${c.weight}%</small></span></div>`; }).join("")}
           ${ids.slice(0, -1).map((id, i) => `<div class="handle" tabindex="0" role="slider" aria-label="Border after ${esc(nameOf(id))}" aria-valuemin="0" aria-valuemax="100" data-h="${i}"></div>`).join("")}</div>
-        <div class="row between wrap" style="margin-top:12px"><div class="seg-ctl" role="group" aria-label="Mode"><button data-mode="headroom" class="${dv.mode === "headroom" ? "on" : ""}">Adapt to plan left</button><button data-mode="pace" class="${dv.mode === "pace" ? "on" : ""}">Spend the week evenly</button><button data-mode="fixed" class="${dv.mode === "fixed" ? "on" : ""}">Fixed split</button></div>
+        <div class="row between wrap" style="margin-top:12px"><div class="seg-ctl" role="group" aria-label="Mode"><button data-mode="headroom" class="${dv.mode === "headroom" ? "on" : ""}">Most week left per day</button><button data-mode="pace" class="${dv.mode === "pace" ? "on" : ""}">Spend the week evenly</button><button data-mode="fixed" class="${dv.mode === "fixed" ? "on" : ""}">Fixed split</button></div>
           <button class="btn sm" id="dvSuggest">${icon("sparkles", 15)}Suggest</button></div>
-        <div class="hint" style="margin-top:8px">${dv.mode === "headroom" ? "A seat's share shrinks as its plan runs out, so a nearly spent seat gets less." : dv.mode === "pace" ? "Each seat's share follows its week: one behind (plenty left, reset soon) gets more so its plan is not wasted, one ahead of its week gets less." : "Shares are kept exactly as set, until a guard stops a seat."}</div>`)}
+        <div class="hint" style="margin-top:8px">${dv.mode === "headroom" ? "The next lane goes to the seat with the most of its week left per day until it resets, so every seat's week gets used and none hits the wall early. A seat past 70% of its 5-hour window waits behind the fresher ones." : dv.mode === "pace" ? "Each seat's share follows its week: one behind (plenty left, reset soon) gets more so its plan is not wasted, one ahead of its week gets less." : "Shares are kept exactly as set, until a guard stops a seat."}</div>`)}
       <div id="dvPick" style="margin-top:14px">${pickHtml()}</div>
       ${section("Seats", S().seats.map(s => { const c = dv.seats[s.id], u = s.usage || {};
         return `<div class="dseat">${avatar("mascot-" + s.id, s.color, c.enabled ? "" : "dim")}

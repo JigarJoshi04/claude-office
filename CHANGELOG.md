@@ -3,6 +3,28 @@
 All notable changes to Claude Office are documented here, following Keep a Changelog.
 Version entries describe the implemented milestones in repository history, not published GitHub releases.
 
+## [3.192.0] - 2026-11-28
+
+### Changed
+- The load divider's default mode now picks the seat with the most of its week left per day until that week resets:
+  `(100 - week used) / days to the reset` (never dividing by less than six hours). Seats used to fill in list order
+  with shares scaled by what was left, so the first ones hit 100% of their week while the rest sat at a few percent.
+  A seat past 70% of its 5-hour window is picked after every seat with a fresher window; a seat whose week the office
+  cannot read counts as an even week (a seventh of it a day), a seat billed per use goes last, and the weighted share
+  decides between equals. Every blocker stays (benched, lane cap, office cap, the usage guards, a model's own week, a lapsed
+  login). `claude-office pick-seat --json` keeps its keys and adds, per seat, `room_per_day`, `week_left_pct`,
+  `days_to_reset`, `five_hour_pct`, `five_hour_warm` and a plain-words `reason` ("95% of the week left, 4.2 days to
+  reset (about 23% a day)"); the pick's `why` says the same. The mode is called "Most week left per day" on the page.
+
+### Added
+- When each seat runs out at its recent pace: the burn rate over the last 6 hours of plan readings for the week (the
+  last hour for the 5-hour window), now in `forecast.py`. `/api/public` seats carry `runs_out_at` and `burn_per_hour`
+  in `five_hour` and `weekly` (null when the window lasts to its reset, the seat is idle or the pace is still being
+  learned), and `/metrics` a `plan_runs_out_at_seconds` gauge.
+- A Pace card on the briefing: one line per seat on duty, the most week left per day first, with what is left, how
+  long to the reset and whether the week lasts or runs out (and when) at its recent pace; red when it runs out before
+  its reset. The seat page's week line uses the recent pace when it has one.
+
 ## [3.191.0] - 2026-11-02
 
 ### Fixed

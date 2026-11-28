@@ -38,7 +38,7 @@ except Exception:  # pragma: no cover
 from . import copilot_seat
 
 THRESHOLDS = (50, 80, 95)
-FORECAST_WINDOWS = {"five_hour": 3600, "weekly": 6 * 3600}   # how far back the burn rate looks
+FORECAST_WINDOWS = forecast.BURN_WINDOWS                       # how far back the burn rate looks (forecast.py)
 
 
 def collisions(snap: dict) -> list[dict]:
@@ -182,29 +182,7 @@ class UsageHistory:
                 pass
 
     def forecast(self, seat_id: str, usage: dict | None, now: float) -> dict:
-        out = {}
-        rows = self.data.get(seat_id) or []
-        for i, key in enumerate(("five_hour", "weekly"), start=1):
-            w = (usage or {}).get(key) or {}
-            pct, resets = w.get("pct"), w.get("resets_at")
-            pts = [(r[0], r[i]) for r in rows if r[i] is not None and r[0] >= now - FORECAST_WINDOWS[key]]
-            # Only the readings since the last reset count: a drop means the window started again.
-            for j in range(len(pts) - 1, 0, -1):
-                if pts[j][1] < pts[j - 1][1] - 2:
-                    pts = pts[j:]
-                    break
-            if pct is None or len(pts) < 2 or pts[-1][0] - pts[0][0] < 480:
-                out[key] = {"state": "learning"}
-                continue
-            rate = (pts[-1][1] - pts[0][1]) / (pts[-1][0] - pts[0][0])   # % per second
-            if rate <= 0:
-                out[key] = {"state": "flat", "per_hour": 0.0}
-                continue
-            eta = now + (100 - pct) / rate
-            state = "runs_out" if (resets and eta < resets) or (not resets) else "lasts"
-            out[key] = {"state": state, "per_hour": round(rate * 3600, 1), "out_at": eta,
-                        "margin_s": (resets - eta) if resets else None}
-        return out
+        return forecast.burn(self.data.get(seat_id) or [], usage, now)
 
 
 def list_units(patterns: list[str]) -> list[dict]:
@@ -633,6 +611,7 @@ class Office(LiveOffice):
             s["lanes"] = sum(1 for x in live if x["kind"] == "lane")
             s["desks"] = sum(1 for x in live if x["kind"] == "desk")
             s["divider"] = sc
+            s["room"] = divider.room_view(s, now)          # the week left per day to its reset (the divider's ranking)
             s["resting_until"] = limits.get(s["id"])
             t1 = sum((x.get("tokens_1h") or {}).get("fresh", 0) for x in live)
             s["tokens_1h"] = t1
@@ -705,7 +684,7 @@ class Office(LiveOffice):
                                       "report_status": x.get("report_status")})
         snap = {
             "now": now,
-            "office": {"started_at": self.started_at, "version": "3.191.0", "name": cfg.get("office_name"), "ceo": cfg.get("ceo"), "config_error": cfg.get("config_error"),
+            "office": {"started_at": self.started_at, "version": "3.192.0", "name": cfg.get("office_name"), "ceo": cfg.get("ceo"), "config_error": cfg.get("config_error"),
                        "default_workdir": cfg.get("default_workdir"),
                        "lane_defaults": {k: cfg["lane_defaults"].get(k) for k in ("model", "permission_mode")},
                        "lane_policy": lanes.policy(cfg),
