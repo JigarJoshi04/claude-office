@@ -409,16 +409,23 @@ def read_codex_seat(home: str | None = None, now: float | None = None,
             if path.is_relative_to(root / "sessions"):
                 live.setdefault(path, process)
     candidates = {}
+    newest = None
     try:
         for path in (root / "sessions").glob("*/*/*/rollout-*.jsonl"):
             try:
                 modified = path.stat().st_mtime
-                if modified >= cutoff:
-                    candidates[path] = modified
             except OSError:
-                pass
+                continue
+            if modified >= cutoff:
+                candidates[path] = modified
+            if newest is None or modified > newest[1]:
+                newest = path, modified
     except OSError:
         pass
+    # Codex has no live usage endpoint: its plan reading lives only in rollouts. After a quiet spell
+    # longer than recent_hours, keep the newest rollout so the seat shows its last reading, not nothing.
+    if newest:
+        candidates.setdefault(*newest)
     for path in live:
         try:
             candidates[path] = path.stat().st_mtime

@@ -3,6 +3,12 @@
 All notable changes to Claude Office are documented here, following Keep a Changelog.
 Version entries describe the implemented milestones in repository history, not published GitHub releases.
 
+## [3.198.0] - 2026-11-30
+
+### Fixed
+- The Codex seat keeps its last plan reading after more than 12 hours without a Codex run. Codex has no live usage
+  endpoint, so the reading only comes from session files; the seat used to show no data until the next run.
+
 ## [3.197.0] - 2026-11-28
 
 ### Fixed

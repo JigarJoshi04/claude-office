@@ -207,6 +207,14 @@ class CodexSeatTests(unittest.TestCase):
         self.assertEqual(parsed.call_count, 9)
         self.assertNotIn("expired", [s["id"] for s in seat["sessions"]])
 
+    def test_last_reading_kept_after_a_quiet_spell(self):
+        self.rollout("older", [self.rate(90, self.now - 200000)], age=200000)
+        self.rollout("last", [self.rate(30, self.now - 140000)], age=140000)
+        seat = self.read()
+        self.assertEqual(seat["usage"]["five_hour"]["pct"], 30)
+        self.assertEqual(seat["usage"]["observed_at"], self.now - 140000)
+        self.assertEqual([s["id"] for s in seat["sessions"]], ["rollout-last"])
+
     def test_rate_search_beyond_display_limit_and_bounded_cache(self):
         for index in range(10):
             self.rollout(str(index), [self.rate(42)] if index == 9 else None, age=index)
